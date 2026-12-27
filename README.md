@@ -19,12 +19,10 @@ Modded Terraria packs add thousands of items, new classes, conditional shops, an
 - **Interactive acquisition graph.** Opens a pan-and-zoom graph for any item. Trace crafting recipes, ingredients, mob drops (with enemy sprites), Town NPC shops, loot bags, Shimmer transforms, and world tiles in one view.
 - **Progression compass and grind planner.** Pin items you want to build an Action Plan grouped by crafts, shop buys, mob farms, and materials. The Tools tab highlights your next boss gate, available pickaxe or wings upgrades, and missing permanent character upgrades, and supports custom JSON build profiles and themes.
 
-## Optional mod support
+## Dependencies
 
-Progression Helper has no required mod dependencies. When these mods are installed, it integrates with them on load:
-
-- **BossChecklist** for boss and event order, icons, treasure bags, summon items, and defeat tracking.
-- **MagicStorage** for live item counts across Magic Storage networks.
+- **Required: Boss Checklist** for boss, mini-boss, and event order, icons, treasure bags, summon items, and defeat tracking across vanilla and modded packs.
+- **Optional: Magic Storage** for live item counts across Magic Storage networks.
 
 ## Controls
 

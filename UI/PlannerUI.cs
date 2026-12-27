@@ -549,13 +549,14 @@ public sealed partial class PlannerUIState : UIState
         DrawTitleText(sb, titleText, new Vector2(header.X + 46, header.Y + 11), pal.Accent, 0.94f);
 
         _cachedVersionLabel ??= ProgressionHelper.Instance?.Version is Version ver
-            ? $"v{ver.Major}.{ver.Minor}"
-            : "v0.2";
+            ? (ver.Build >= 0 ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : $"v{ver.Major}.{ver.Minor}")
+            : "v0.2.0";
         int verX = header.X + 46 + (int)titleSz.X + 8;
+        Vector2 verSz = FontAssets.MouseText.Value.MeasureString(_cachedVersionLabel) * 0.76f;
         DrawCleanText(sb, _cachedVersionLabel, new Vector2(verX, header.Y + 15), pal.Muted, 0.76f);
 
         // Position top tabs after the version label.
-        int tabX = verX + 44;
+        int tabX = verX + Math.Max(44, (int)verSz.X + 12);
         DrawTabButton(sb, new Rectangle(tabX, header.Y + 7, 114, 30), "Obtainable", PlannerTab.Obtainable, pal, paneMouse, paneLeftClick);
         DrawTabButton(sb, new Rectangle(tabX + 120, header.Y + 7, 88, 30), "Builds", PlannerTab.Builds, pal, paneMouse, paneLeftClick);
         DrawTabButton(sb, new Rectangle(tabX + 214, header.Y + 7, 112, 30), $"Grind ({mp.PinnedGrindIds.Count})", PlannerTab.GrindList, pal, paneMouse, paneLeftClick);

@@ -14,11 +14,10 @@ Modded Terraria packs add thousands of items, custom classes, conditional shops,
 [*][b]Grind planner and progression compass.[/b] Pin items to generate an Action Plan grouped by crafts, shop buys, mob farms, and raw materials. The Tools tab tracks your next boss gate, pickaxe and wings upgrades, permanent character upgrades, and custom JSON builds or themes.
 [/list]
 
-[h2]Optional Mod Support[/h2]
-No other mods are required. When installed, Progression Helper integrates with:
+[h2]Dependencies[/h2]
 [list]
-[*][b]Boss Checklist[/b] for boss and event order, icons, summon items, loot lists, and defeat tracking.
-[*][b]Magic Storage[/b] for live item counts across Magic Storage networks.
+[*][b]Required: Boss Checklist[/b] for boss, mini-boss, and event order, icons, summon items, loot lists, and defeat tracking across vanilla and modded packs.
+[*][b]Optional: Magic Storage[/b] for live item counts across Magic Storage networks.
 [/list]
 
 [h2]Controls[/h2]
