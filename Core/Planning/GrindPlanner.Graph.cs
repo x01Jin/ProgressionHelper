@@ -9,9 +9,8 @@ namespace ProgressionHelper.Core;
 public static partial class GrindPlanner
 {
     /// <summary>
-    /// Builds a complete, cycle-safe, cleanly laid-out Left-to-Right visual acquisition graph
-    /// (Target -> Ingredients / Bags / Shimmer -> Mobs / Bosses / Shops / World Sources)
-    /// for the dedicated interactive pan-and-zoom Graph Modal.
+    /// Builds a cycle-safe left-to-right acquisition graph (root target on left, sources on right)
+    /// for the interactive Graph Modal.
     /// </summary>
     public static AcquisitionGraph BuildAcquisitionGraph(
         int rootItemType,
@@ -175,7 +174,7 @@ public static partial class GrindPlanner
 
             pathVisited.Add(itemType);
 
-            // 1. Expand Crafting Recipe ingredients
+            // Crafting recipe ingredients
             if (bestRecipe != null)
             {
                 int needForCraft = (isOwned && depth == 0) ? reqCount : Math.Max(1, reqCount - owned);
@@ -203,7 +202,7 @@ public static partial class GrindPlanner
                 }
             }
 
-            // 1b. Attach World Tile / Harvest source directly for base world resources (Cloud, Cobweb, Iron Ore, Obsidian, Sand, etc.)
+            // Direct World Tile / Harvest leaf for base world resources (Cloud, Cobweb, ores, Obsidian, etc.)
             if (isBaseResource && graph.Nodes.Count < maxNodes)
             {
                 int pwr = WorldSourceScanner.WorldTileItemMinPick.TryGetValue(itemType, out int tp) && tp > 0
@@ -241,7 +240,7 @@ public static partial class GrindPlanner
                 });
             }
 
-            // 2. Expand Bag/Crate sources (primary when not crafting/base resource, or alternative when showAltRoutes is ON)
+            // Bag and crate sources (primary if not crafted, or optional when showAltRoutes is enabled)
             if (!isBaseResource && liveBags.Count > 0 && ((bestRecipe == null && liveDrops.Count == 0) || (showAltRoutes && depth <= 2)))
             {
                 int bagLimit = bestRecipe == null && liveDrops.Count == 0 ? 2 : 1;
@@ -266,7 +265,7 @@ public static partial class GrindPlanner
                 }
             }
 
-            // 3. Expand Shimmer source (primary when no recipe/drop/shop/base resource, or alternative when showAltRoutes is ON)
+            // Shimmer transform source
             if (!isBaseResource && liveShimmers.Count > 0 && ((bestRecipe == null && liveDrops.Count == 0 && liveShops.Count == 0) || (showAltRoutes && depth <= 2)))
             {
                 int srcId = liveShimmers[0];
@@ -290,7 +289,7 @@ public static partial class GrindPlanner
                 }
             }
 
-            // 4. Expand Item-gated Milestone Reward (e.g. placing a Tier 2 Stellaglyph)
+            // Item-gated milestone reward (e.g. placing a higher-tier Stellaglyph)
             if (bestRecipe == null && node?.ScriptedReward != null && node.ScriptedReward.RequiredItemType > 0 &&
                 !pathVisited.Contains(node.ScriptedReward.RequiredItemType) &&
                 (!progMode || node.IsLiveObtainable))
@@ -311,7 +310,7 @@ public static partial class GrindPlanner
                 }
             }
 
-            // 5. Attach Mob / Boss / Event Drop source cards with live mob sprites
+            // Mob, boss, and event drop cards
             if (liveDrops.Count > 0 && ((bestRecipe == null && !isBaseResource) || showAltRoutes || depth == 0))
             {
                 int mobLimit = showAllMobs ? 10 : (depth == 0 ? 6 : 3);
@@ -360,7 +359,7 @@ public static partial class GrindPlanner
                 }
             }
 
-            // 6. Attach Town NPC Shop source cards
+            // Town NPC shop cards
             if (liveShops.Count > 0 && ((bestRecipe == null && !isBaseResource) || showAltRoutes || depth == 0))
             {
                 int shopLimit = (bestRecipe == null && !isBaseResource) ? 2 : 1;
@@ -400,7 +399,7 @@ public static partial class GrindPlanner
                 }
             }
 
-            // 7. Attach World / Tile / Chest / Milestone leaf source card if no children were attached
+            // Fallback world tile, chest, or milestone leaf if no other source was attached
             if (gNode.ChildIds.Count == 0 && node != null && graph.Nodes.Count < maxNodes)
             {
                 string srcTitle = null;

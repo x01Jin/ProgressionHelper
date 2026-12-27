@@ -1,27 +1,42 @@
-# Progression Helper
+<p align="center">
+  <img src="docs/media/book-icon.gif" alt="Progression Helper animated book icon" width="128" height="128">
+</p>
 
-Client-side tModLoader mod that tracks live world progression without spoilers, filters currently obtainable items across your active modpack, tracks owned storage, and maps crafting and farming routes in an interactive graph.
+<h1 align="center">Progression Helper</h1>
 
-## Features
+<p align="center">
+  A client-side tModLoader mod that shows what gear, items, and upgrades you can obtain right now in your world without spoiling undefeated bosses.
+</p>
 
-- **Spoiler-Safe Progression Timeline**: Reads bosses, mini-bosses, and events dynamically from BossChecklist (with a vanilla fallback) and synthesizes multi-tier event stages when recurring events unlock stronger drops in Hardmode or later. Undefeated stages stay masked as `???` while No Spoilers mode is enabled.
-- **Live Obtainability Engine**: Evaluates every loaded vanilla and modded item directly from game state: downed bosses, live drop rule conditions, IL/CFG-analyzed NPC spawn gates and `ModItem.CanUseItem` locks, Town NPC availability, active shop hooks, Traveling Merchant stock, vanilla and modded fishing (`ModPlayer.CatchFish`), Angler quest rewards, tree-shaking fruits, banner-to-NPC bindings, accessible world tiles and unlocked world-gen chests, fishing crates, Shimmer locks, finite world supply counts, and multi-pass recipe and pickaxe propagation.
-- **Dynamic Class and Weapon Sub-Type Filters**: Discovers vanilla and custom modded classes (`Rogue`, `Bard`, `Healer`, etc.) through `DamageClass` inheritance and updates weapon sub-type filters per selected class (separating slot-consuming `Minion` staves from `Whip`, `Sentry`, and `Active Summon`, plus `True Melee`, `Swords`, `Bows`, `Guns`, `Staves`, and more).
-- **Live Storage and Ownership Tracking**: Scans inventory, equipped gear (including extra modded accessory slots), personal banks, Magic Storage hearts, and player-placed or opened world chests. Unlooted world-gen chests never mark items as owned.
-- **Interactive Acquisition Graph**: Pan-and-zoom modal showing left-to-right routes from any target item to its crafting recipes, ingredients, bags, Shimmer transforms, mob drops (with live NPC sprites), Town NPC shops, and world tile sources.
-- **Progression Compass and Tools**: Tracks your next progression gate, pickaxe and wings upgrades, permanent character upgrades, customizable themes, JSON build profiles, and optional snapshot/Markdown export under `Documents/My Games/Terraria/tModLoader/Mods/ProgressionHelper/`.
+Modded Terraria packs add thousands of items, new classes, conditional shops, and multi-stage events. Checking wikis spoils later bosses, and recipe browsers show every item in the modpack even when you cannot get it yet. Progression Helper reads your live world state and filters everything down to what you can actually earn at your current stage.
 
-## Optional Integrations
+## What it does
 
-Progression Helper has no hard mod dependencies and adapts automatically when these mods are loaded:
+- **Spoiler-safe boss and event tracker.** Lists bosses, mini-bosses, and events in order. Undefeated fights stay hidden as `???` while No Spoilers mode is on, and recurring events like Blood Moon or Goblin Army unlock higher-tier drops only when your world reaches them.
+- **Live obtainable item catalog.** Shows only the weapons, armor, accessories, potions, tools, and materials reachable right now through bosses, enemies, Town NPC shops, Traveling Merchant stock, fishing, Angler quests, tree shaking, world chests, mining, crates, Shimmer, and crafting. Works out of the box with vanilla and modded content.
+- **Smart class and weapon filters.** Picks up vanilla and modded classes (such as Rogue, Bard, or Healer). Choosing a class narrows the weapon type filter to match it, so Summoner splits into Minions, Whips, Sentries, and Active Summons, and Melee splits into True Melee, Swords, Spears, Yoyos, Boomerangs, Flails, and Projectile Melee.
+- **Owned item tracking.** Checks your inventory, equipped gear, extra modded accessory slots, personal banks, Magic Storage, and base chests so you see what you already own and what is still missing. Unlooted world chests do not count as owned.
+- **Interactive acquisition graph.** Opens a pan-and-zoom graph for any item. Trace crafting recipes, ingredients, mob drops (with enemy sprites), Town NPC shops, loot bags, Shimmer transforms, and world tiles in one view.
+- **Progression compass and grind planner.** Pin items you want to build an Action Plan grouped by crafts, shop buys, mob farms, and materials. The Tools tab highlights your next boss gate, available pickaxe or wings upgrades, and missing permanent character upgrades, and supports custom JSON build profiles and themes.
 
-- **BossChecklist**: Live boss and event order, icons, treasure bags, summon items, and downed status.
-- **MagicStorage**: Live item count scanning across Magic Storage hearts.
+## Optional mod support
 
-## Local Development Setup
+Progression Helper has no required mod dependencies. When these mods are installed, it integrates with them on load:
 
-1. Install Terraria and tModLoader via Steam.
-2. Link this repository into your tModLoader `ModSources` directory with a Windows directory junction (PowerShell):
+- **BossChecklist** for boss and event order, icons, treasure bags, summon items, and defeat tracking.
+- **MagicStorage** for live item counts across Magic Storage networks.
+
+## Controls
+
+- Press `P` (rebindable in Terraria Controls) or click the floating book icon in your inventory to open the window.
+- Hold right-click on the floating book icon to drag it anywhere on screen.
+- Press Escape or your Inventory key to step out of search focus, open dropdowns, the graph modal, or the main window.
+- Inside the acquisition graph, drag to pan, scroll to zoom, double-click an item node to re-root the graph on it, and right-click an item node to pin or unpin it.
+
+## Building from source
+
+1. Install Terraria and tModLoader through Steam.
+2. Link this repository into your tModLoader `ModSources` directory in PowerShell:
 
 ```powershell
 New-Item -ItemType Junction `
@@ -29,24 +44,24 @@ New-Item -ItemType Junction `
   -Target "C:\path\to\ProgressionHelper"
 ```
 
-3. Build from the tModLoader install directory so `ReLogic` resolves:
+3. Build from the tModLoader install directory using the `ModSources` junction path so `ReLogic` resolves and Develop Mods shows a single entry:
 
 ```powershell
 Push-Location "C:\Program Files (x86)\Steam\steamapps\common\tModLoader"
 try {
-    & dotnet ".\tModLoader.dll" -build "C:\path\to\ProgressionHelper"
+    & dotnet ".\tModLoader.dll" -build "$env:USERPROFILE\Documents\My Games\Terraria\tModLoader\ModSources\ProgressionHelper"
 } finally {
     Pop-Location
 }
 ```
 
-4. In tModLoader, open **Workshop -> Develop Mods -> Progression Helper -> Build + Reload**.
+4. In tModLoader, open Workshop, Develop Mods, Progression Helper, and choose Build + Reload.
 
 ## Documentation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): Module layout, analyzer pipeline, and design invariants.
-- [CONTRIBUTING.md](CONTRIBUTING.md): Contribution guidelines and testing checklist.
-- [SECURITY.md](SECURITY.md): Security policy and private reporting.
+- [ARCHITECTURE.md](ARCHITECTURE.md) covers directory layout, the analyzer pipeline, and design invariants for contributors.
+- [CONTRIBUTING.md](CONTRIBUTING.md) covers local development rules and the testing checklist.
+- [SECURITY.md](SECURITY.md) covers security scope and private reporting.
 
 ## License
 

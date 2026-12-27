@@ -146,7 +146,7 @@ public sealed partial class PlannerUIState
         if (_graphDirty || _activeGraph == null)
             RebuildActiveGraph(mp);
 
-        // Fullscreen dim backdrop so the graph modal stands out with total clarity
+        // Dim the UI behind the modal
         DrawSolidRect(sb, new Rectangle(0, 0, Main.screenWidth, Main.screenHeight), new Color(3, 5, 11, 200));
 
         int modalW = Math.Clamp(Main.screenWidth - 64, 860, 1520);
@@ -298,7 +298,7 @@ public sealed partial class PlannerUIState
             ZoomGraphAround(canvas, localMouse, _graphZoom * factor);
         }
 
-        // Determine hovered node before handling drag start so dragging works cleanly on empty canvas.
+        // Resolve hovered node before handling drag start so dragging works on empty canvas.
         int hoveredNodeId = -1;
         AcqGraphNode hoveredNode = null;
         if (mouseInCanvas && _activeGraph != null)
@@ -316,7 +316,7 @@ public sealed partial class PlannerUIState
             }
         }
 
-        // Middle-click drag OR left-click drag anywhere on canvas pans cleanly
+        // Left-drag or middle-drag pans the canvas.
         MouseState ms = Mouse.GetState();
         bool midDown = ms.MiddleButton == ButtonState.Pressed;
         if (_graphIsPanning)
@@ -342,7 +342,7 @@ public sealed partial class PlannerUIState
             if (leftClick) _graphLastCanvasClickTick = tick;
         }
 
-        // Also allow clicking outside the modal backdrop to close cleanly
+        // Clicking outside the modal closes it.
         if (leftClick && !modal.Contains(mouse))
         {
             CloseGraphModal();
@@ -356,7 +356,7 @@ public sealed partial class PlannerUIState
 
         WithClip(sb, canvas, () =>
         {
-            // 1. Tactile Blueprint Grid
+            // Background grid
             DrawGraphGrid(sb, canvas, pal);
 
             if (_activeGraph == null || _activeGraph.Nodes.Count == 0)
@@ -378,7 +378,7 @@ public sealed partial class PlannerUIState
                 CollectGraphDescendants(hoveredNodeId, nodeById, _graphHighlightNodes);
             }
 
-            // 2. Stepped Orthogonal Edges + Directional Arrowheads + Quantity/Rate Pills
+            // Orthogonal edges, flow arrows, and quantity/rate pills
             foreach (AcqGraphEdge e in _activeGraph.Edges)
             {
                 if (!nodeById.TryGetValue(e.FromId, out AcqGraphNode parent)) continue;
@@ -389,7 +389,7 @@ public sealed partial class PlannerUIState
                 DrawGraphEdge(sb, canvas, parent, child, e, pal, highlighted, dimmed);
             }
 
-            // 3. Graph Nodes (Item Cards, Mob/Boss Cards, Shop NPC Cards, World Source Cards)
+            // Graph node cards
             foreach (AcqGraphNode n in _activeGraph.Nodes)
             {
                 Rectangle rect = GraphNodeScreenRect(canvas, n);
@@ -433,7 +433,7 @@ public sealed partial class PlannerUIState
                     {
                         SelectItem(hoveredNode.ItemType, pushHistory: false);
                         SoundEngine.PlaySound(SoundID.MenuTick);
-                        // Also allow dragging the canvas smoothly if user holds left button on a node
+                        // Allow dragging the canvas when holding left button on a node.
                         _graphIsPanning = true;
                         _graphPanStartMouse = new Vector2(mouse.X, mouse.Y);
                         _graphPanStartOffset = _graphPan;
@@ -687,7 +687,7 @@ public sealed partial class PlannerUIState
         Color titleCol = n.IsOwned ? Blend(Color.White, pal.Owned, 0.28f) : Color.White;
         DrawCleanText(sb, Truncate(n.Title, titleChars), new Vector2(textX, rect.Y + pad - 1), titleCol, titleScale);
 
-        // Subtitle + role badge (shown cleanly when zoom >= 0.62)
+        // Subtitle and role badge (hidden below 0.62 zoom to avoid unreadable clutter).
         if (_graphZoom >= 0.62f)
         {
             int line2Y = rect.Y + (int)(rect.Height * 0.48f);
@@ -726,7 +726,7 @@ public sealed partial class PlannerUIState
 
         int spriteType = n.NpcType < 0 ? NPCID.FromNetId(n.NpcType) : n.NpcType;
 
-        // 1. Render frame 0 of the live Terraria or ModNPC sprite (async-safe, non-blocking).
+        // Frame 0 of the live NPC texture (async-safe, non-blocking)
         if (spriteType > 0 && spriteType < TextureAssets.Npc.Length)
         {
             try
@@ -749,7 +749,7 @@ public sealed partial class PlannerUIState
             catch { }
         }
 
-        // 2. Boss Head texture fallback if main NPC sprite sheet is still streaming
+        // Boss head fallback while main NPC sheet is still loading
         if (n.IsBoss && spriteType > 0)
         {
             try

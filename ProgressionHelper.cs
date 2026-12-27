@@ -14,7 +14,10 @@ public class ProgressionHelper : Mod
         Instance = this;
         ToggleKeybind = KeybindLoader.RegisterKeybind(this, "Toggle Progression Helper", "P");
         if (!Terraria.Main.dedServ)
+        {
             PlannerAssets.Load();
+            ModListJacket.Load();
+        }
     }
 
     public static string GetToggleKeyDisplay()
@@ -27,6 +30,7 @@ public class ProgressionHelper : Mod
 
     public override void Unload()
     {
+        ModListJacket.Unload();
         PlannerAssets.Unload();
         WorldSourceScanner.Unload();
         BossDiscovery.Unload();

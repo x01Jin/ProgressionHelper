@@ -32,7 +32,7 @@ Configs: {
 
 		ShowInventoryButton: {
 			Label: Show Floating Toggle Button
-			Tooltip: Show a draggable icon button (right-click and hold to move, just like Boss Checklist).
+			Tooltip: Show a draggable icon button. Hold right-click to move it.
 		}
 
 		AlwaysShowButton: {
@@ -42,7 +42,7 @@ Configs: {
 
 		DedicatedMenuMode: {
 			Label: Dedicated Menu Mode (Hide HUD)
-			Tooltip: Dim the background and hide game HUD and other mod overlays while Progression Helper is open, just like Boss Checklist.
+			Tooltip: Dim the background and hide the game HUD while Progression Helper is open.
 		}
 
 		InventoryButtonX: {

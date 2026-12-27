@@ -24,9 +24,8 @@ public static partial class GrindPlanner
     }
 
     /// <summary>
-    /// Builds a cycle-safe, multi-route recursive acquisition tree for any item.
-    /// Always populates routes/children for the root node (and all nodes when expandOwned is true)
-    /// so players can inspect crafting trees and mob sources even for items they already own.
+    /// Builds a cycle-safe acquisition tree for an item.
+    /// The root node always expands its recipes and mob drops so owned items stay inspectable.
     /// </summary>
     public static GrindTreeNode BuildTree(int itemType, int requiredCount, PlannerPlayer mp, bool progMode, int maxDepth = 3, bool expandOwned = false)
     {
@@ -115,7 +114,7 @@ public static partial class GrindPlanner
             ? null
             : SelectBestRecipe(node, mp, progMode, visited, allowReversible: false);
 
-        // Pick the smartest primary route (Buy in-stock > Craft > Farm > OpenBag > Shimmer > Mine > Explore)
+        // Route priority: in-stock shop, craft, farm, bag, shimmer, mine, explore.
         bool pickedPrimary = false;
 
         if (bestRecipe != null && !pickedPrimary)
@@ -251,8 +250,7 @@ public static partial class GrindPlanner
     }
 
     /// <summary>
-    /// Detects 1-ingredient reversible conversion recipes (Wall <-> Block, Platform <-> Wood,
-    /// Ore <-> Alt-Ore, Bar <-> Alt-Bar, Evil-Swap like Vertebra <-> Rotten Chunk) dynamically with zero hardcoding.
+    /// Detects 1-ingredient reversible conversion recipes (Wall/Block, Platform/Wood, Ore/Alt-Ore, Bar/Alt-Bar).
     /// </summary>
     private static bool IsReversibleConversionRecipe(int resultType, RecipeSourceInfo rec)
     {
@@ -278,9 +276,8 @@ public static partial class GrindPlanner
     }
 
     /// <summary>
-    /// Identifies raw naturally harvestable world resources (natural terrain blocks, ores, Fallen Stars, Cobweb,
-    /// Obsidian, Cloud, Sand, Stone, Wood) that have no non-reversible vanilla crafting recipe so the graph treats
-    /// them as clean base gather/mine leaves instead of chasing wall-conversion or mod-swap loops.
+    /// Identifies raw world resources (natural terrain, ores, Fallen Stars, Cobweb, Obsidian) that have
+    /// no non-reversible vanilla recipe so the graph stops at a gather/mine leaf instead of looping.
     /// </summary>
     private static bool IsBaseWorldResource(ItemNode node)
     {
@@ -355,8 +352,7 @@ public static partial class GrindPlanner
     }
 
     /// <summary>
-    /// Aggregates all pinned Grind Checklist items into a single consolidated Action Plan:
-    /// Craft Now -> Buy From NPCs -> Farm Mobs (grouped by Mob + Biome) -> Mine/Gather -> Stations Needed.
+    /// Aggregates pinned items into a single Action Plan grouped by crafts, NPC buys, mob farms, raw materials, and missing stations.
     /// </summary>
     public static GrindActionPlan BuildActionPlan(PlannerPlayer mp, bool progMode)
     {

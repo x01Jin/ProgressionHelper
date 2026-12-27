@@ -40,7 +40,7 @@ public sealed partial class PlannerUIState
 
         foreach (ItemNode node in ProgressionGraph.AllNodes)
         {
-            // Strict live world-state spoiler guard: never leak undefeated bosses (e.g. Golem) or Hardmode items
+            // Live spoiler guard: hide items from undefeated bosses and locked stages
             if (progMode && !node.IsLiveObtainable)
                 continue;
 
@@ -72,7 +72,7 @@ public sealed partial class PlannerUIState
             if (!MatchesSourceFilter(node, _sourceFilter, mp, progMode))
                 continue;
 
-            // Dynamic Class-Relevance Filtering across ALL categories (Weapons, Armor, Accessories, Potions, Stations, etc.)
+            // Class relevance filter across all item categories
             if (classFilter != null && !node.MatchesClassFilter(classFilter, _includeUniversalForClass))
                 continue;
 

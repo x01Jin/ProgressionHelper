@@ -329,7 +329,7 @@ public static partial class NpcSpawnAnalyzer
             };
         }
 
-        // Disable each discovered flag one by one to find every item strictly gated by that flag
+        // Disable each discovered flag one by one to find items gated by that flag.
         foreach (CfgFlagSpec spec in flagSpecs)
         {
             HashSet<int> withoutFlag = RunFlagGatedCfgBfs(insns, offsetToIdx, itemsAtIdx, spec.Tokens, localToFlagToken, inlineFlagTokenByIdx);
@@ -969,11 +969,11 @@ public static partial class NpcSpawnAnalyzer
     {
         if (sinkIdx <= 0) return;
 
-        // 1. Direct producer right before sink
+        // Direct producer right before sink
         if (TryResolveItemProducerAt(insns, sinkIdx - 1, module, typeArgs, methodArgs, out int directId))
             AddEmit(map, sinkIdx - 1, directId);
 
-        // 2. Ternary arm jumping directly to sink (`ldc.i4 X; br.s <sink>`)
+        // Ternary arm jumping directly to sink (ldc.i4 X; br.s <sink>)
         int sinkOffset = insns[sinkIdx].Offset;
         int lookbackStart = Math.Max(1, sinkIdx - 12);
         for (int k = lookbackStart; k < sinkIdx; k++)
@@ -986,7 +986,7 @@ public static partial class NpcSpawnAnalyzer
             }
         }
 
-        // 3. Inline array pool passed to Utils.NextFromList<short/int> (`ldc.i4 N; newarr; dup; ldtoken; call InitializeArray; call NextFromList`)
+        // Inline array pool passed to Utils.NextFromList<short/int>
         if (sinkIdx >= 4 && insns[sinkIdx - 1].Op == OpCodes.Call)
         {
             try

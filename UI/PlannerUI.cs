@@ -358,34 +358,15 @@ public sealed partial class PlannerUIState : UIState
             }
         }
 
-        // Smooth floating bob + animated celestial sheen & hover golden aura
+        // Idle bob and continuous 8-frame travelling-wave ribbon loop (never snaps on hover)
         float time = Main.GlobalTimeWrappedHourly;
         float bobY = _isDraggingEntryBtn ? 0f : (float)Math.Sin(time * 2.6f) * 2.2f;
         float hoverLift = hover && !_isDraggingEntryBtn ? -2f : 0f;
         float scale = _isDraggingEntryBtn ? 1.12f : (hover ? 1.08f : 1.0f);
 
-        int frameIdx;
-        if (hover)
-        {
-            frameIdx = ((int)(Main.GameUpdateCount / 12) % 2 == 0) ? 6 : 7;
-        }
-        else
-        {
-            // Idle animation cycle: calm rest on frame 0/1, then periodic diagonal sheen sweep across frames 2..5
-            int cycle = (int)(Main.GameUpdateCount / 8) % 24;
-            frameIdx = cycle switch
-            {
-                14 => 1,
-                15 => 2,
-                16 => 3,
-                17 => 4,
-                18 => 5,
-                19 => 1,
-                _ => 0
-            };
-        }
-
         Texture2D bookTex = PlannerAssets.GetLoaded(PlannerAssets.AnimatedBook);
+        int frameCount = bookTex != null ? Math.Max(1, bookTex.Width / frameW) : 8;
+        int frameIdx = (int)(time * 4.5f) % frameCount;
         if (bookTex != null)
         {
             Rectangle src = new(frameIdx * frameW, 0, frameW, frameH);
@@ -529,7 +510,6 @@ public sealed partial class PlannerUIState : UIState
         // Subtle drop shadow behind main menu frame
         DrawSolidRect(sb, new Rectangle(win.X + 4, win.Y + 4, win.Width, win.Height), new Color(0, 0, 0, 120));
 
-        // Crisp dark high-contrast main shell
         DrawFramedBox(sb, win, pal.BgDark, pal.Border, useSlotFrame: false);
 
         // Header bar (44px) with dynamic text measurement to prevent overlap.
@@ -547,7 +527,7 @@ public sealed partial class PlannerUIState : UIState
         int verX = header.X + 46 + (int)titleSz.X + 8;
         DrawCleanText(sb, "v0.2", new Vector2(verX, header.Y + 15), pal.Muted, 0.76f);
 
-        // Top tabs positioned dynamically after version label
+        // Position top tabs after the version label.
         int tabX = verX + 44;
         DrawTabButton(sb, new Rectangle(tabX, header.Y + 7, 114, 30), "Obtainable", PlannerTab.Obtainable, pal, paneMouse, paneLeftClick);
         DrawTabButton(sb, new Rectangle(tabX + 120, header.Y + 7, 88, 30), "Builds", PlannerTab.Builds, pal, paneMouse, paneLeftClick);
@@ -641,13 +621,13 @@ public sealed partial class PlannerUIState : UIState
 
         DrawItemInspector(sb, rightPane, mp, pal, paneMouse, paneLeftClick);
 
-        // Render active dropdown or Acquisition Graph Modal strictly ON TOP of all panes
+        // Draw active dropdown or Acquisition Graph Modal above all panes.
         if (IsGraphModalOpen)
             DrawGraphModalOverlay(sb, player, mp, pal, mouse, leftDown, leftClick, rightClick, scrollDelta);
         else
             DrawActiveDropdownOverlay(sb, pal, mouse, leftClick, scrollDelta);
 
-        // Keep persisted player UI state synced smoothly whenever filters, tabs, or window offset change
+        // Keep player UI filters and window offset persisted across ticks
         SaveStateToPlayer(mp);
 
         if (_toastTicks > 0 && !string.IsNullOrEmpty(_toastText))
@@ -784,7 +764,7 @@ public sealed partial class PlannerUIState : UIState
         DrawCleanTextCentered(sb, $"{downedCount}/{totalTrackable} Downed ({srcTag})", progBar, Color.White, 0.74f);
     }
 
-    // Drawing primitives (dark surfaces and 9-slice borders)
+    // Shared drawing helpers
 
     private void DrawItemSlot(SpriteBatch sb, Rectangle slot, int itemType, OwnershipInfo own,
         bool isSelected, bool hover, PlannerThemePalette pal, bool directClassHighlight = false)

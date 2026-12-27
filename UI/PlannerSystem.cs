@@ -81,7 +81,7 @@ public sealed class PlannerSystem : ModSystem
         if (IsOpen)
         {
             _openedTick = (int)Main.GameUpdateCount;
-            // Close inventory so Progression Helper opens cleanly as its own menu (like Boss Checklist)
+            // Close inventory so Progression Helper opens as its own menu.
             Main.playerInventory = false;
             Main.LocalPlayer.chest = -1;
             Main.npcChatText = "";
@@ -173,14 +173,14 @@ public sealed class PlannerSystem : ModSystem
                     _state?.OnOwnershipChanged();
             }
 
-            // If user opened settings menu via another hotkey, close Progression Helper cleanly
+            // Close Progression Helper if the user opened the settings menu via another hotkey.
             if (Main.ingameOptionsWindow || Main.InGameUI.IsVisible)
             {
                 CloseUI();
                 return;
             }
 
-            // Pressing the Inventory key (Esc, I, Tab, or custom bind) closes Dropdown -> Graph Modal -> Main UI cleanly
+            // Inventory key (Esc, I, Tab, or custom bind) steps out: Dropdown -> Graph Modal -> Main UI.
             bool afterOpenFrame = (int)Main.GameUpdateCount > _openedTick;
             bool invJustPressed = PlayerInput.Triggers.JustPressed.Inventory || (Main.playerInventory && afterOpenFrame);
             if (Main.playerInventory)
