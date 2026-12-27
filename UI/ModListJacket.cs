@@ -2,32 +2,55 @@ using System;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Graphics;
 using Terraria;
 using Terraria.GameContent;
 using Terraria.GameContent.UI.Elements;
+using Terraria.Localization;
 using Terraria.ModLoader;
+using Terraria.ModLoader.UI;
 using Terraria.UI;
+using Terraria.UI.Chat;
 
 namespace ProgressionHelper.UI;
 
 /// <summary>
-/// Hooks UIPanel.DrawSelf and UIModItem.Draw to render Progression Helper's animated Midnight Gold
-/// card and floating book icon inside tModLoader's Mods List. Uses IsInstanceOfType on UIModItem
-/// so it remains compatible with UI-overhaul mods that subclass UIModItem.
+/// Hooks UIPanel.DrawSelf, UIModItem.Draw, UIText.DrawSelf, and UIModStateText.DrawSelf to render
+/// Progression Helper's animated Midnight Gold card, floating book icon, softly animated title +
+/// muted version tag, and glowing emerald Enabled badge inside tModLoader's Mods List.
+/// Uses IsInstanceOfType on UIModItem so it remains compatible with UI-overhaul mods.
 /// </summary>
 public static class ModListJacket
 {
     private delegate void DrawOrig(UIElement self, SpriteBatch spriteBatch);
     private delegate void DrawHook(DrawOrig orig, UIElement self, SpriteBatch spriteBatch);
+    private delegate void TextDrawOrig(UIText self, SpriteBatch spriteBatch);
+    private delegate void TextDrawHook(TextDrawOrig orig, UIText self, SpriteBatch spriteBatch);
 
     private static Type _uiModItemType;
     private static MethodInfo _getModName;
     private static FieldInfo _modIconField;
+    private static FieldInfo _modNameField;
+    private static FieldInfo _uiModStateTextField;
+    private static FieldInfo _stateEnabledField;
+    private static FieldInfo _uiTextScaleField;
+    private static FieldInfo _uiTextSizeField;
+    private static FieldInfo _uiTextIsLargeField;
     private static bool _loaded;
 
     private static float _lastTime = -1f;
     private static float _hoverBlend;
     private static float _ringAngle;
+
+    // Cached per-character glyph strings and exact X offsets for zero-allocation animated title drawing.
+    private static string _cachedFullHeader;
+    private static string _cachedTitleText;
+    private static string _cachedVersionText;
+    private static DynamicSpriteFont _cachedTitleFont;
+    private static string[] _cachedTitleGlyphs;
+    private static float[] _cachedTitleOffsets;
+    private static Vector2 _cachedTitleSize;
+    private static Vector2 _cachedVersionSize;
 
     private static readonly Color Outline = new(16, 12, 28);
     private static readonly Color BgTop = new(15, 20, 40);
@@ -120,6 +143,9 @@ public static class ModListJacket
 
             _getModName = _uiModItemType.GetProperty("ModName", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetGetMethod(true);
             _modIconField = _uiModItemType.GetField("_modIcon", BindingFlags.Instance | BindingFlags.NonPublic);
+            _modNameField = _uiModItemType.GetField("_modName", BindingFlags.Instance | BindingFlags.NonPublic);
+            _uiModStateTextField = _uiModItemType.GetField("_uiModStateText", BindingFlags.Instance | BindingFlags.NonPublic);
+
             MethodInfo panelDrawSelf = typeof(UIPanel).GetMethod("DrawSelf", BindingFlags.Instance | BindingFlags.NonPublic);
             MethodInfo itemDraw = _uiModItemType.GetMethod("Draw", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
             if (_getModName == null || panelDrawSelf == null || itemDraw == null)
@@ -127,6 +153,23 @@ public static class ModListJacket
 
             MonoModHooks.Add(panelDrawSelf, new Action<Action<UIPanel, SpriteBatch>, UIPanel, SpriteBatch>(HookPanelDrawSelf));
             MonoModHooks.Add(itemDraw, new DrawHook(HookDraw));
+
+            // Optional hooks for animated title/version styling and glowing Enabled badge.
+            MethodInfo textDrawSelf = typeof(UIText).GetMethod("DrawSelf", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (_modNameField != null && textDrawSelf != null)
+            {
+                _uiTextScaleField = typeof(UIText).GetField("_textScale", BindingFlags.Instance | BindingFlags.NonPublic);
+                _uiTextSizeField = typeof(UIText).GetField("_textSize", BindingFlags.Instance | BindingFlags.NonPublic);
+                _uiTextIsLargeField = typeof(UIText).GetField("_isLarge", BindingFlags.Instance | BindingFlags.NonPublic);
+                MonoModHooks.Add(textDrawSelf, new TextDrawHook(HookTitleDrawSelf));
+            }
+
+            Type stateTextType = typeof(Mod).Assembly.GetType("Terraria.ModLoader.UI.UIModStateText");
+            MethodInfo stateDrawSelf = stateTextType?.GetMethod("DrawSelf", BindingFlags.Instance | BindingFlags.NonPublic);
+            _stateEnabledField = stateTextType?.GetField("_enabled", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (_uiModStateTextField != null && stateDrawSelf != null && _stateEnabledField != null)
+                MonoModHooks.Add(stateDrawSelf, new DrawHook(HookStateTextDrawSelf));
+
             _loaded = true;
         }
         catch
@@ -140,6 +183,20 @@ public static class ModListJacket
         _uiModItemType = null;
         _getModName = null;
         _modIconField = null;
+        _modNameField = null;
+        _uiModStateTextField = null;
+        _stateEnabledField = null;
+        _uiTextScaleField = null;
+        _uiTextSizeField = null;
+        _uiTextIsLargeField = null;
+        _cachedFullHeader = null;
+        _cachedTitleText = null;
+        _cachedVersionText = null;
+        _cachedTitleFont = null;
+        _cachedTitleGlyphs = null;
+        _cachedTitleOffsets = null;
+        _cachedTitleSize = Vector2.Zero;
+        _cachedVersionSize = Vector2.Zero;
         _lastTime = -1f;
         _hoverBlend = 0f;
         _ringAngle = 0f;
@@ -218,6 +275,255 @@ public static class ModListJacket
             return;
 
         DrawAnimatedIconTile(sb, pixel, bookSheet, iconRect, Main.GlobalTimeWrappedHourly, self.IsMouseHovering);
+    }
+
+    private static void HookTitleDrawSelf(TextDrawOrig orig, UIText self, SpriteBatch sb)
+    {
+        UIElement parent = self?.Parent;
+        if (parent == null || _uiModItemType == null || _modNameField == null ||
+            !_uiModItemType.IsInstanceOfType(parent))
+        {
+            orig(self, sb);
+            return;
+        }
+
+        if (!ReferenceEquals(self, _modNameField.GetValue(parent)) || !IsOurModItem(parent))
+        {
+            orig(self, sb);
+            return;
+        }
+
+        bool isLarge = _uiTextIsLargeField?.GetValue(self) is bool b && b;
+        DynamicSpriteFont font = isLarge ? FontAssets.DeathText?.Value : FontAssets.MouseText?.Value;
+        string fullText = self.Text;
+        if (font == null || string.IsNullOrEmpty(fullText))
+        {
+            orig(self, sb);
+            return;
+        }
+
+        EnsureTitleLayoutCache(fullText, font);
+        if (string.IsNullOrEmpty(_cachedTitleText) || _cachedTitleGlyphs == null || _cachedTitleOffsets == null)
+        {
+            orig(self, sb);
+            return;
+        }
+
+        // Reproduce UIText.DrawSelf exact origin and dynamic scale calculation.
+        CalculatedStyle inner = self.GetInnerDimensions();
+        float textScale = _uiTextScaleField?.GetValue(self) is float ts && ts > 0f ? ts : 1f;
+        Vector2 textSize = _uiTextSizeField?.GetValue(self) is Vector2 sz ? sz : font.MeasureString(fullText) * textScale;
+
+        Vector2 pos = inner.Position();
+        pos.Y -= (isLarge ? 10f : 2f) * textScale;
+        pos.X += (inner.Width - textSize.X) * self.TextOriginX;
+        pos.Y += (inner.Height - textSize.Y) * self.TextOriginY;
+
+        float scale = textScale;
+        if (self.DynamicallyScaleDownToWidth && textSize.X > inner.Width && textSize.X > 0f)
+            scale *= inner.Width / textSize.X;
+
+        float t = Main.GlobalTimeWrappedHourly;
+        float hoverEase = _hoverBlend * _hoverBlend * (3f - 2f * _hoverBlend);
+        DrawStyledTitleAndVersion(sb, font, pos, scale, t, hoverEase);
+    }
+
+    private static void HookStateTextDrawSelf(DrawOrig orig, UIElement self, SpriteBatch sb)
+    {
+        UIElement parent = self?.Parent;
+        if (parent == null || _uiModItemType == null || _uiModStateTextField == null || _stateEnabledField == null ||
+            !_uiModItemType.IsInstanceOfType(parent))
+        {
+            orig(self, sb);
+            return;
+        }
+
+        if (!ReferenceEquals(self, _uiModStateTextField.GetValue(parent)) || !IsOurModItem(parent))
+        {
+            orig(self, sb);
+            return;
+        }
+
+        bool enabled = _stateEnabledField.GetValue(self) is bool e && e;
+        if (!enabled)
+        {
+            // Keep vanilla normal red Disabled styling.
+            orig(self, sb);
+            return;
+        }
+
+        Texture2D panelTex = UICommon.InnerPanelTexture?.Value;
+        Texture2D pixel = TextureAssets.MagicPixel?.Value;
+        DynamicSpriteFont font = FontAssets.MouseText?.Value;
+        if (panelTex == null || pixel == null || font == null)
+        {
+            orig(self, sb);
+            return;
+        }
+
+        float t = Main.GlobalTimeWrappedHourly;
+        float hoverEase = _hoverBlend * _hoverBlend * (3f - 2f * _hoverBlend);
+        DrawGlowingEnabledBadge(sb, self, panelTex, pixel, font, t, hoverEase);
+    }
+
+    private static void EnsureTitleLayoutCache(string fullText, DynamicSpriteFont font)
+    {
+        if (string.Equals(_cachedFullHeader, fullText, StringComparison.Ordinal) &&
+            ReferenceEquals(_cachedTitleFont, font) &&
+            _cachedTitleGlyphs != null)
+        {
+            return;
+        }
+
+        _cachedFullHeader = fullText;
+        _cachedTitleFont = font;
+        (_cachedTitleText, _cachedVersionText) = ModListJacketMath.SplitModTitleAndVersion(fullText);
+
+        int len = _cachedTitleText.Length;
+        _cachedTitleGlyphs = new string[len];
+        _cachedTitleOffsets = new float[len];
+
+        for (int i = 0; i < len; i++)
+        {
+            string glyph = _cachedTitleText.Substring(i, 1);
+            _cachedTitleGlyphs[i] = glyph;
+            if (i == 0)
+            {
+                _cachedTitleOffsets[i] = 0f;
+            }
+            else
+            {
+                // Exact kerning-matched X offset matching DynamicSpriteFont.InternalDraw:
+                // MeasureString(prefix[0..i+1]).X - MeasureString(ch[i]).X cancels single-char left-bearing clamping.
+                float prefixWithChar = font.MeasureString(_cachedTitleText.Substring(0, i + 1)).X;
+                float singleChar = font.MeasureString(glyph).X;
+                _cachedTitleOffsets[i] = prefixWithChar - singleChar;
+            }
+        }
+
+        _cachedTitleSize = font.MeasureString(_cachedTitleText);
+        _cachedVersionSize = string.IsNullOrEmpty(_cachedVersionText)
+            ? Vector2.Zero
+            : font.MeasureString(_cachedVersionText);
+    }
+
+    private static Color ToXnaColor(ModListJacketMath.RgbColor c, byte alpha = 255) => new(c.R, c.G, c.B, alpha);
+
+    // Under XNA/FNA BlendState.AlphaBlend (Src + Dst * (1 - SrcA)), premultiplied RGB with A = 0
+    // produces clean additive light bloom without restarting SpriteBatch or darkening the card.
+    private static Color AdditiveGlow(Color c, float intensity)
+    {
+        float k = Math.Clamp(intensity, 0f, 1f);
+        return new Color((byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k), (byte)0);
+    }
+
+    private static void DrawStyledTitleAndVersion(SpriteBatch sb, DynamicSpriteFont font, Vector2 pos, float scale, float t, float hoverEase)
+    {
+        Vector2 titleScaleVec = new(scale);
+
+        // Subtle warm starlight halo behind the title only when hovering the card.
+        if (hoverEase > 0.02f)
+        {
+            Color hoverHalo = AdditiveGlow(GoldHi, 0.075f * hoverEase);
+            sb.DrawString(font, _cachedTitleText, pos + new Vector2(-1.2f, 0f), hoverHalo, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
+            sb.DrawString(font, _cachedTitleText, pos + new Vector2(1.2f, 0f), hoverHalo, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
+            sb.DrawString(font, _cachedTitleText, pos + new Vector2(0f, -1.2f), hoverHalo, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
+            sb.DrawString(font, _cachedTitleText, pos + new Vector2(0f, 1.2f), hoverHalo, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
+        }
+
+        // Subtle drop shadow + crisp midnight outline for effortless readability over the blueprint grid.
+        sb.DrawString(font, _cachedTitleText, pos + new Vector2(0f, 1.5f * scale), new Color(10, 8, 22) * 0.60f, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
+        ChatManager.DrawColorCodedStringShadow(sb, font, _cachedTitleText, pos, new Color(12, 10, 24) * 0.96f, 0f, Vector2.Zero, titleScaleVec, -1f, 1.5f);
+
+        int len = _cachedTitleGlyphs.Length;
+        for (int i = 0; i < len; i++)
+        {
+            string glyph = _cachedTitleGlyphs[i];
+            if (glyph.Length == 0 || char.IsWhiteSpace(glyph[0]))
+                continue;
+
+            Color charColor = ToXnaColor(ModListJacketMath.ComputeTitleCharColor(t, i, len, hoverEase));
+            Vector2 charPos = new(pos.X + _cachedTitleOffsets[i] * scale, pos.Y);
+            sb.DrawString(font, glyph, charPos, charColor, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
+        }
+
+        if (string.IsNullOrEmpty(_cachedVersionText))
+            return;
+
+        // Understated, cleanly separated version tag (slightly smaller, baseline-aligned, harmonized
+        // with the midnight blueprint palette).
+        float versionScale = scale * 0.88f;
+        Vector2 versionScaleVec = new(versionScale);
+        float gap = MathF.Round(10f * scale);
+        float baselineShift = (_cachedTitleSize.Y * scale - _cachedVersionSize.Y * versionScale) * 0.72f;
+        Vector2 versionPos = new(pos.X + _cachedTitleSize.X * scale + gap, pos.Y + baselineShift);
+
+        Color versionColor = ToXnaColor(ModListJacketMath.ComputeVersionColor(t, hoverEase));
+        ChatManager.DrawColorCodedStringShadow(sb, font, _cachedVersionText, versionPos, new Color(12, 10, 24) * 0.88f, 0f, Vector2.Zero, versionScaleVec, -1f, 1.35f);
+        sb.DrawString(font, _cachedVersionText, versionPos, versionColor, 0f, Vector2.Zero, versionScaleVec, SpriteEffects.None, 0f);
+    }
+
+    private static void DrawGlowingEnabledBadge(
+        SpriteBatch sb,
+        UIElement stateEl,
+        Texture2D panelTex,
+        Texture2D px,
+        DynamicSpriteFont font,
+        float t,
+        float cardHoverEase)
+    {
+        CalculatedStyle dims = stateEl.GetDimensions();
+        Vector2 pos = dims.Position();
+        float width = stateEl.Width.Pixels;
+        int panelH = panelTex.Height;
+
+        float pulse = ModListJacketMath.ComputeEnabledGlowPulse(t);
+        float buttonHover = stateEl.IsMouseHovering ? 1f : 0f;
+        float glowStrength = Math.Clamp(0.45f + 0.35f * pulse + 0.14f * cardHoverEase + 0.28f * buttonHover, 0f, 1.15f);
+
+        // 3-slice native rounded pill tinted slightly toward Midnight Emerald so it integrates into the jacket.
+        Color pillTint = Color.Lerp(new Color(188, 214, 236), new Color(218, 252, 236), 0.30f + 0.45f * pulse + 0.20f * buttonHover);
+        sb.Draw(panelTex, pos, new Rectangle(0, 0, 8, panelH), pillTint);
+        sb.Draw(panelTex, new Vector2(pos.X + 8f, pos.Y), new Rectangle(8, 0, 8, panelH), pillTint, 0f, Vector2.Zero, new Vector2(Math.Max(0f, (width - 16f) / 8f), 1f), SpriteEffects.None, 0f);
+        sb.Draw(panelTex, new Vector2(pos.X + width - 8f, pos.Y), new Rectangle(16, 0, 8, panelH), pillTint);
+
+        // Soft emerald interior glow and subtle top/bottom luminous rim kept cleanly inside the rounded pill.
+        int rx = (int)MathF.Round(pos.X);
+        int ry = (int)MathF.Round(pos.Y);
+        int rw = (int)MathF.Round(width);
+        if (rw > 14 && panelH > 8)
+        {
+            sb.Draw(px, new Rectangle(rx + 4, ry + 3, rw - 8, panelH - 6), AdditiveGlow(EmeraldMid, 0.08f + 0.09f * glowStrength));
+
+            float rimIntensity = 0.20f + 0.22f * glowStrength;
+            sb.Draw(px, new Rectangle(rx + 6, ry + 2, rw - 12, 1), AdditiveGlow(EmeraldHi, rimIntensity));
+            sb.Draw(px, new Rectangle(rx + 6, ry + panelH - 3, rw - 12, 1), AdditiveGlow(EmeraldMid, rimIntensity * 0.78f));
+        }
+
+        string label = Language.GetTextValue("GameUI.Enabled");
+        Vector2 textPos = pos + new Vector2(stateEl.PaddingLeft, stateEl.PaddingTop * 0.5f);
+
+        // Backlit emerald bloom behind the crisp dark outline so letters genuinely glow without blurring.
+        Color outerGlow = AdditiveGlow(EmeraldMid, 0.045f + 0.045f * glowStrength);
+        sb.DrawString(font, label, textPos + new Vector2(-2.4f, 0f), outerGlow);
+        sb.DrawString(font, label, textPos + new Vector2(2.4f, 0f), outerGlow);
+        sb.DrawString(font, label, textPos + new Vector2(0f, -2.4f), outerGlow);
+        sb.DrawString(font, label, textPos + new Vector2(0f, 2.4f), outerGlow);
+
+        Color innerGlow = AdditiveGlow(EmeraldHi, 0.042f + 0.048f * glowStrength);
+        sb.DrawString(font, label, textPos + new Vector2(-1.4f, 0f), innerGlow);
+        sb.DrawString(font, label, textPos + new Vector2(1.4f, 0f), innerGlow);
+        sb.DrawString(font, label, textPos + new Vector2(0f, -1.4f), innerGlow);
+        sb.DrawString(font, label, textPos + new Vector2(0f, 1.4f), innerGlow);
+        sb.DrawString(font, label, textPos + new Vector2(-1.0f, -1.0f), innerGlow);
+        sb.DrawString(font, label, textPos + new Vector2(1.0f, -1.0f), innerGlow);
+        sb.DrawString(font, label, textPos + new Vector2(-1.0f, 1.0f), innerGlow);
+        sb.DrawString(font, label, textPos + new Vector2(1.0f, 1.0f), innerGlow);
+
+        // Crisp deep emerald-midnight outline + luminous emerald foreground.
+        ChatManager.DrawColorCodedStringShadow(sb, font, label, textPos, new Color(8, 22, 16) * 0.94f, 0f, Vector2.Zero, Vector2.One, -1f, 1.5f);
+        Color textColor = ToXnaColor(ModListJacketMath.ComputeEnabledTextColor(t, cardHoverEase, stateEl.IsMouseHovering));
+        sb.DrawString(font, label, textPos, textColor);
     }
 
     private static void DrawJacketCard(SpriteBatch sb, Texture2D px, Rectangle r, float t, float hoverEase)

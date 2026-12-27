@@ -16,5 +16,6 @@
   <ItemGroup>
     <Compile Include="..\..\Core\Analysis\IlCfgEngine.cs" Link="Engine\IlCfgEngine.cs" />
     <Compile Include="..\..\Core\Graph\ProgressionRules.cs" Link="Engine\ProgressionRules.cs" />
+    <Compile Include="..\..\UI\ModListJacketMath.cs" Link="UI\ModListJacketMath.cs" />
   </ItemGroup>
 </Project>
