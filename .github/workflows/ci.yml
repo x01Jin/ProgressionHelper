@@ -110,3 +110,13 @@ jobs:
 
           print(f"Verified {len(cs_files)} C# files, {len(expected_pngs)} PNG assets, localization, and mod metadata.")
           PY
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Run unit and invariant tests (Debug & Release)
+        run: |
+          dotnet test tests/ProgressionHelper.Tests/ProgressionHelper.Tests.csproj --configuration Debug --verbosity minimal
+          dotnet test tests/ProgressionHelper.Tests/ProgressionHelper.Tests.csproj --configuration Release --verbosity minimal

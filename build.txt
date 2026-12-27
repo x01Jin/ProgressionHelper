@@ -8,4 +8,4 @@ sortAfter = MagicStorage
 hideCode = false
 hideResources = false
 includeSource = false
-buildIgnore = icon_workshop.png, icon_workshop.gif, description_workshop.txt, changelog.txt, *.csproj, *.user, obj\*, bin\*, .vs\*, .git\*, .github\*, .gitignore, .gitattributes, .editorconfig, README.md, ARCHITECTURE.md, CONTRIBUTING.md, SECURITY.md, LICENSE, docs\*
+buildIgnore = icon_workshop.png, icon_workshop.gif, description_workshop.txt, changelog.txt, *.csproj, *.user, obj\*, bin\*, tests\*, .vs\*, .git\*, .github\*, .gitignore, .gitattributes, .editorconfig, README.md, ARCHITECTURE.md, CONTRIBUTING.md, SECURITY.md, LICENSE, docs\*
