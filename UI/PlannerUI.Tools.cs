@@ -58,7 +58,7 @@ public sealed partial class PlannerUIState
                 int cy = compCard.Y + 32;
                 // Next Boss row (spoiler-safe).
                 string nextBossTxt = compass.NextBoss == null
-                    ? "All discovered bosses defeated!"
+                    ? "All discovered bosses defeated"
                     : mp.ProgressionMode
                         ? $"Next Boss: ??? (Tier {compass.NextBoss.Progression:0.#} | {compass.NextBoss.ModSource})"
                         : $"Next Boss: {compass.NextBoss.DisplayName} ({compass.NextBoss.ModSource})";
@@ -151,7 +151,7 @@ public sealed partial class PlannerUIState
                         }
                     }
                     InvalidateGrindCache();
-                    ShowToast(added > 0 ? $"Pinned {added} missing permanent upgrades!" : "All tracked permanent upgrades complete!");
+                    ShowToast(added > 0 ? $"Pinned {added} missing permanent upgrades" : "All tracked permanent upgrades complete");
                 }
 
                 int colW = (upgCard.Width - 24) / 2;

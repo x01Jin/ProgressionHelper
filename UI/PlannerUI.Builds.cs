@@ -173,7 +173,6 @@ public sealed partial class PlannerUIState
                     Color readyCol = totalCount > 0 && ownedCount == totalCount ? pal.Owned : pal.Accent;
                     DrawCleanText(sb, Truncate(b.Name, 30), new Vector2(card.X + 12, card.Y + 8), isEditing ? pal.Accent : Color.White, 0.88f);
 
-                    // Visual readiness bar + counter
                     Rectangle readyBar = new(card.Right - 278, card.Y + 10, 84, 18);
                     DrawSolidRect(sb, readyBar, pal.BgDark);
                     if (totalCount > 0 && ownedCount > 0)
@@ -220,7 +219,7 @@ public sealed partial class PlannerUIState
                         }
                         OwnershipScanner.ScanIfStale(player, 0, force: true);
                         InvalidateGrindCache();
-                        ShowToast(pinned > 0 ? $"Pinned {pinned} missing items from '{b.Name}'" : "You already own everything in this build!");
+                        ShowToast(pinned > 0 ? $"Pinned {pinned} missing items from '{b.Name}'" : "You already own everything in this build");
                     }
 
                     Rectangle editBtn = new(pinMissBtn.X - 52, card.Y + 6, 46, 26);

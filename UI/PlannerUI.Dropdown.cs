@@ -109,7 +109,7 @@ public sealed partial class PlannerUIState
             _dropdownScroll = Math.Clamp(_dropdownScroll, 0f, maxScroll);
         }
 
-        // Drop shadow + solid dark high-contrast popup container
+        // Popup container
         DrawSolidRect(sb, new Rectangle(popup.X + 3, popup.Y + 3, popup.Width, popup.Height), new Color(0, 0, 0, 175));
         DrawFramedBox(sb, popup, pal.BgDark, pal.Accent, useSlotFrame: false);
 

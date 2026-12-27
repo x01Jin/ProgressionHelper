@@ -4,7 +4,7 @@
 
 ## Verification
 
-- [ ] Compiled cleanly via `tModLoader.dll -build` (0 errors, 0 warnings)
+- [ ] Compiled with `tModLoader.dll -build` (0 errors, 0 warnings)
 - [ ] Tested live in-game via **Build + Reload** with zero `client.log` errors
 - [ ] Verified spoiler safety with **No Spoilers** enabled
 

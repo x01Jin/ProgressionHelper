@@ -325,7 +325,7 @@ public sealed partial class PlannerUIState
                     }
                     OwnershipScanner.ScanIfStale(Main.LocalPlayer, 0, force: true);
                     InvalidateGrindCache();
-                    ShowToast(added > 0 ? $"Pinned {added} missing ingredients to Grind Planner" : "You already have all ingredients!");
+                    ShowToast(added > 0 ? $"Pinned {added} missing ingredients to Grind Planner" : "You already have all ingredients");
                 }
 
                 y += 22;
@@ -365,7 +365,7 @@ public sealed partial class PlannerUIState
                 }
             }
 
-            // Reverse "Used In" upgrade tree (strictly live-obtainable when No Spoilers is ON)
+            // Reverse "Used In" upgrade list (filtered to live-obtainable items when No Spoilers is on).
             var visibleUsedIn = node.UsedInItems
                 .Where(id => ProgressionGraph.ItemsById.TryGetValue(id, out ItemNode un) &&
                              (!mp.ProgressionMode || un.IsLiveObtainable))

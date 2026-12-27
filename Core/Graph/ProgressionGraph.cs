@@ -48,8 +48,8 @@ public static partial class ProgressionGraph
         "vanity item", "music box", "plays ", "hair dye", "dyes your hair", "cosmetic"
     };
 
-    // Purely positional / anytime environment conditions (progression-gated biomes like Hallow,
-    // Dungeon, Meteor, Eclipse, and opposite Evil are evaluated explicitly in AreRecipeProgressConditionsMet).
+    // Anytime positional environment conditions (progression-gated biomes like Hallow,
+    // Dungeon, Meteor, Eclipse, and opposite Evil are evaluated in AreRecipeProgressConditionsMet).
     private static readonly string[] EnvironmentConditionHints =
     {
         "near water", "near lava", "near honey", "near shimmer", "near campfire", "campfire", "graveyard", "ecto mist",
@@ -148,8 +148,8 @@ public static partial class ProgressionGraph
                     NpcToStageCache[npcId] = stage;
             }
 
-        // Pre-scan which DamageClass types are directly used by real weapons so sub-classes
-        // (e.g. Stealth -> Rogue) collapse cleanly into weapon-owning parents without collapsing into empty classes.
+        // Pre-scan which DamageClass types are used by weapons so sub-classes
+        // (e.g. Stealth -> Rogue) collapse into weapon-owning parents rather than empty classes.
         var weaponUsedDamageClassIds = new HashSet<int>();
         for (int type = 1; type < ItemLoader.ItemCount; type++)
         {
@@ -161,7 +161,7 @@ public static partial class ProgressionGraph
             }
         }
 
-        // 1. Index all loaded items, station tile mappings, tooltips, vanity flags, and dynamic class relevance
+        // Index loaded items, station tiles, tooltips, vanity flags, and class relevance.
         for (int type = 1; type < ItemLoader.ItemCount; type++)
         {
             Item sample;
@@ -328,10 +328,10 @@ public static partial class ProgressionGraph
             AllNodes.Add(node);
         }
 
-        // 1b. Dynamic armor-set class propagation (shares helmet class tags with matching chestplates and leggings).
+        // Propagate helmet class tags to matching armor set pieces.
         PropagateArmorSetClasses();
 
-        // 2. BossChecklist direct loot, collectibles, treasure bags, and relics
+        // BossChecklist loot, collectibles, treasure bags, and relics.
         foreach (StageEntry stage in BossDiscovery.Stages)
         {
             if (stage.Kind == StageKind.Start) continue;
@@ -369,7 +369,7 @@ public static partial class ProgressionGraph
             }
         }
 
-        // 3. ItemDropsDB (boss + non-boss NPCs, including negative-netID vanilla variants like Pinky = -4)
+        // ItemDropsDB entries across boss and non-boss NPCs (including negative netIDs like Pinky = -4).
         for (int npcId = NPCID.NegativeIDCount; npcId < NPCLoader.NPCCount; npcId++)
         {
             if (npcId == 0) continue;
@@ -465,9 +465,8 @@ public static partial class ProgressionGraph
             }
         }
 
-        // 3a. Global Mob Loot Rules (Main.ItemDropsDB._globalEntries via NPCID 0 + includeGlobalDrops: true)
-        //     Captures progression-gated global drops (Souls of Night/Light, Biome Keys, Hardmode biome yoyos,
-        //     and modded GlobalNPC.ModifyGlobalLoot drops like Calamity/StarsAbove essences).
+        // Global mob loot rules (Main.ItemDropsDB._globalEntries via NPCID 0).
+        // Captures Souls, Biome Keys, Hardmode biome yoyos, and GlobalNPC.ModifyGlobalLoot drops.
         try
         {
             List<IItemDropRule> globalRules = Main.ItemDropsDB.GetRulesForNPCID(0, includeGlobalDrops: true);
@@ -509,11 +508,11 @@ public static partial class ProgressionGraph
         }
         catch { }
 
-        // 3b. Dynamically synthesize higher-tier Event stages (e.g. Blood Moon (Hardmode), Acid Rain (Hardmode/Post-ML),
-        //     Goblin Army (Hardmode), Old One's Army (Hardmode/Post-Golem)) from detected loot rarities and conditions.
+        // Synthesize higher-tier stages for recurring events (Blood Moon, Goblin Army, Acid Rain, Old One's Army)
+        // when their loot rules unlock stronger drops in Hardmode or later.
         SynthesizeMultiTierEventStages();
 
-        // 4. Town NPC Shops (with safety floor so unrecognized conditional modded shops do not drag boss drops to Start).
+        // Town NPC shops (keep a safety floor so unrecognized modded shop conditions do not drag boss drops to Start).
         foreach (AbstractNPCShop abstractShop in NPCShopDatabase.AllShops)
         {
             if (abstractShop is not NPCShop shop) continue;
@@ -556,7 +555,7 @@ public static partial class ProgressionGraph
             }
         }
 
-        // 5. Shimmer Transmutations + Loot Bags / Crates (GetRulesForItemID)
+        // Shimmer transforms and loot bags / crates (GetRulesForItemID).
         for (int srcType = 1; srcType < ItemID.Sets.ShimmerTransformToItem.Length; srcType++)
         {
             int dstType = ItemID.Sets.ShimmerTransformToItem[srcType];
@@ -593,12 +592,11 @@ public static partial class ProgressionGraph
             }
         }
 
-        // 5b. Reverse-link Boss Treasure Bag contents back to their owning BossChecklist stage.
-        //     Catches vanilla & modded boss-minion drops like Brain of Cthulhu -> Treasure Bag -> Tissue Sample (dropped by Creeper)
-        //     so boss minions can NEVER bypass an undefeated boss.
+        // Link boss treasure bag contents back to their BossChecklist stage so boss-summoned minions
+        // (such as Brain of Cthulhu Creepers dropping Tissue Samples) cannot bypass an undefeated boss.
         LinkBossBagContentsToBossStages();
 
-        // 6. Recipes + Reverse "UsedIn" index + Fixed-point progression propagation
+        // Recipes, reverse "UsedIn" index, and fixed-point progression propagation.
         var allRecipes = new List<(int ResultType, RecipeSourceInfo Info, float CondProg, float TileProg)>();
         var usedInSets = new Dictionary<int, HashSet<int>>();
 
@@ -640,12 +638,10 @@ public static partial class ProgressionGraph
             allRecipes.Add((r.createItem.type, info, condProg, tileProg));
         }
 
-        // 6b. Bind vanilla & modded Banners to their owning NPCs via native engine APIs
-        //     (Item.NPCtoBanner / Item.BannerToItem and ModNPC.BannerItem), so banners never leak
-        //     as free "World Tile / Ore" items and always obey their mob's real progression gate.
+        // Bind vanilla and modded banners to their owning NPCs so banners inherit the mob's spawn gate.
         BindBannersToOwningNpcs();
 
-        // 6c. Attach dynamically analyzed TravelShop, Vanilla/Modded Fishing, and Angler Reward sources
+        // Attach IL-analyzed Traveling Merchant, fishing, Angler reward, and tree-shaking sources.
         foreach (var (itemId, dynList) in NpcSpawnAnalyzer.AllDynamicSources)
         {
             if (!ItemsById.TryGetValue(itemId, out ItemNode node) || dynList == null) continue;
@@ -657,9 +653,7 @@ public static partial class ProgressionGraph
             }
         }
 
-        // 6d. Generic scripted/dialogue/quest reward provenance from item tooltips
-        //     Resolves items granted outside ItemDropsDB/NPCShopDatabase/Recipe (e.g. Starfarer gifts, quest rewards)
-        //     purely from BossDiscovery.Stages and loaded ItemNodes with zero mod-specific hardcoding.
+        // Parse scripted/dialogue/quest reward tooltips against BossDiscovery stages and loaded items.
         ResolveScriptedRewardsFromTooltips();
 
         // Seed natural/world items that have no drop, shop, dynamic source, banner, or recipe
@@ -793,7 +787,7 @@ public static partial class ProgressionGraph
 
             if (eventItems.Count == 0) continue;
 
-            // Group dynamically into Hardmode (7..12.9), Post-Golem (13..17.9), and Post-Moon Lord (18+) tiers
+            // Group into Hardmode (7..12.9), Post-Golem (13..17.9), and Post-Moon Lord (18+) tiers.
             var tiers = new (string Suffix, float Prog, float MinT, float MaxT, Func<bool> Gate)[]
             {
                 ("Hardmode", 7.2f, 7f, 12.99f, () => ev.IsDowned() && Main.hardMode),
@@ -981,7 +975,7 @@ public static partial class ProgressionGraph
 
     private static void LinkBossMinionsToBossStages()
     {
-        // 1. Collect each Boss stage's full loot + treasure bag item set
+        // Collect each boss stage's direct loot and treasure bag items.
         var bossStages = BossDiscovery.Stages.Where(s => s.Kind == StageKind.Boss).ToList();
         var bossLootByStage = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
         foreach (StageEntry st in bossStages)
@@ -1000,7 +994,7 @@ public static partial class ProgressionGraph
             }
         }
 
-        // 2. Group all non-boss, non-event, non-global DropSourceInfos by NpcType
+        // Group non-boss, non-event, non-global drops by NPC type.
         var dropsByNpc = new Dictionary<int, List<(ItemNode Node, DropSourceInfo Drop)>>();
         foreach (ItemNode node in AllNodes)
         {

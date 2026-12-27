@@ -9,8 +9,8 @@ using Terraria.ModLoader;
 namespace ProgressionHelper.Core;
 
 /// <summary>
-/// Builds a structured, spoiler-safe Markdown progression and loadout report from live game state
-/// and copies or saves it for external reference and build planning.
+/// Formats a spoiler-safe Markdown summary of live world progression, equipped gear,
+/// pinned grind targets, and obtainable items, then copies or saves it to disk.
 /// </summary>
 public static class ProgressionExporter
 {
@@ -122,7 +122,7 @@ public static class ProgressionExporter
         sb.AppendLine("- Prioritize concrete power gains versus grind time.");
         sb.AppendLine();
 
-        // 1. World & Modpack State
+        // World and modpack state
         sb.AppendLine("## 1. World & Modpack");
         string difficulty = Main.masterMode ? "Master" : (Main.expertMode ? "Expert" : "Classic");
         string evil = Main.drunkWorld ? "Drunk World (Both Evils)" : (WorldGen.crimson ? "Crimson" : "Corruption");
@@ -138,7 +138,7 @@ public static class ProgressionExporter
         sb.AppendLine($"- Loaded Mods ({loadedMods.Count}): {string.Join(", ", loadedMods.Select(m => $"{m.Name} v{m.Version}"))}");
         sb.AppendLine();
 
-        // 2. Defeated Progression Stages
+        // Defeated progression stages
         sb.AppendLine($"## 2. Defeated Bosses & Events ({downedStages.Count})");
         if (downedStages.Count == 0)
         {
@@ -151,7 +151,7 @@ public static class ProgressionExporter
         }
         sb.AppendLine();
 
-        // 3. Character & Current Gear
+        // Character and current gear
         sb.AppendLine("## 3. Character & Equipped Gear");
         sb.AppendLine($"- Player: {player.name} | Class Focus: {classFocus}");
         sb.AppendLine($"- Stats: {player.statLifeMax2} HP | {player.statManaMax2} Mana | {player.statDefense} Defense | {player.maxMinions} Minion Slots | {player.maxTurrets} Sentry Slots");
@@ -186,7 +186,7 @@ public static class ProgressionExporter
         }
         sb.AppendLine();
 
-        // 4. Active Grind Targets & Missing Steps
+        // Pinned grind targets and pending action plan steps
         if (mp != null && mp.PinnedGrindIds.Count > 0)
         {
             var pinnedIds = mp.PinnedGrindIds
@@ -232,7 +232,7 @@ public static class ProgressionExporter
             }
         }
 
-        // 5. Available Town NPC Shops
+        // Available Town NPC shops
         var availNpcs = ProgressionGraph.LiveTownNpcAvailable
             .Where(kv => kv.Value)
             .Select(kv => Lang.GetNPCNameValue(kv.Key))
@@ -244,7 +244,7 @@ public static class ProgressionExporter
         sb.AppendLine(availNpcs.Count > 0 ? string.Join(", ", availNpcs) : "None");
         sb.AppendLine();
 
-        // 6. Verified Live-Obtainable Catalog Highlights
+        // Live-obtainable catalog highlights
         sb.AppendLine($"## 6. Verified Live-Obtainable Pool (Focus: {classFocus}, Total Non-Vanity Obtainable: {obtainable.Count})");
         sb.AppendLine();
 
@@ -307,7 +307,7 @@ public static class ProgressionExporter
                 n => $"{n.DisplayName} ({n.ModName}, {n.PickPower}% pick) | {n.LiveReason}");
         }
 
-        // 7. Review Objectives
+        // Review checklist
         sb.AppendLine("## 7. Loadout & Progression Review Goals");
         sb.AppendLine("Compare the equipped loadout and owned storage above against the verified live-obtainable pool, check modpack wiki details where helpful, and outline:");
         sb.AppendLine("1. **Best-in-Slot Loadout Right Now**: Primary and support weapons (including whip/minion/sentry splits where applicable), full armor set, accessories (including extra wing/mod slots and ideal reforges), and combat potion/food stack.");

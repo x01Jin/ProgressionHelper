@@ -15,8 +15,8 @@ namespace ProgressionHelper.Core;
 public static partial class ProgressionGraph
 {
     /// <summary>
-    /// Computes real, live-world obtainability using actual downed bosses, Main.hardMode,
-    /// live shop conditions, and live craftability so undefeated bosses (e.g. Golem) can never leak.
+    /// Recomputes live-world obtainability from downed bosses, Main.hardMode, NPC spawn gates,
+    /// live shop conditions, world tiles, finite supply counts, and recipe propagation.
     /// </summary>
     public static bool RefreshLiveAvailability(bool force = false)
     {
@@ -86,7 +86,7 @@ public static partial class ProgressionGraph
             // Dynamic ModItem.CanUseItem progression gate (e.g. CalamityMod/Roxcalibur checks Main.hardMode)
             if (!NpcSpawnAnalyzer.CanItemBeUsedLive(node.ItemType)) continue;
 
-            // 1. Direct Boss & Event drops (that specific boss/event stage must be downed + live drop conditions met)
+            // Direct boss and event drops (owning stage must be downed and drop conditions met).
             bool anyBossDropDowned = false;
             string downedBossName = "";
             foreach (DropSourceInfo d in node.Drops)
@@ -129,8 +129,7 @@ public static partial class ProgressionGraph
             if (node.IsBossLockedBag)
                 continue;
 
-            // 1b. Regular Mob & Global Biome Drops (evaluated per-source; boss minions are already bound per-NPC
-            //     to their boss stage in LinkBossMinionsToBossStages, so normal mobs like Hornet are not blocked.)
+            // Regular mob and global biome drops (boss minions are already bound to their boss stage).
             foreach (DropSourceInfo d in node.Drops)
             {
                 if (IsNonBossDropLiveObtainable(d, node, localPlayer, worldProg, hardMode, maxLivePickPower))
@@ -147,7 +146,7 @@ public static partial class ProgressionGraph
                 continue;
             }
 
-            // 2. Live Town NPC Shops (NPC must be moved in or able to spawn via CanTownNPCSpawn AND all conditions reachable)
+            // Town NPC shops (NPC must be moved in or spawnable, and all conditions reachable).
             foreach (ShopSourceInfo s in node.Shops)
             {
                 if (!IsShopLiveUnlocked(s, node, hardMode)) continue;
@@ -162,7 +161,7 @@ public static partial class ProgressionGraph
                 continue;
             }
 
-            // 2a. Dynamically analyzed native sources (Travelling Merchant, Vanilla/Modded Fishing, Angler Quests)
+            // IL-analyzed native sources (Traveling Merchant, fishing, Angler rewards, tree shaking).
             if (node.DynamicSources.Count > 0)
             {
                 foreach (DynamicSourceEntry dyn in node.DynamicSources)
@@ -188,7 +187,7 @@ public static partial class ProgressionGraph
                 continue;
             }
 
-            // 2a-ii. Mob Banners bound to their owning NPCs via Item.NPCtoBanner / ModNPC.BannerItem
+            // Banners bound to their owning NPCs via Item.NPCtoBanner / ModNPC.BannerItem.
             if (node.BannerNpcIds.Count > 0)
             {
                 foreach (int bNpcId in node.BannerNpcIds)
@@ -206,9 +205,8 @@ public static partial class ProgressionGraph
                     continue;
             }
 
-            // 2b. World-Truth Sources: evaluate renewable sources (fishing crates, natural sky/liquid formation,
-            //     abundant world tiles) BEFORE finite chest/decorative bar counts so e.g. 4 Wooden Crates in chests
-            //     never cap a fishable Wooden Crate below InfiniteSupply.
+            // World sources: evaluate renewable sources (crates, liquid formation, abundant tiles) before finite
+            // chest or decorative bar stacks so a few chests never cap a fishable crate below InfiniteSupply.
             {
                 bool tileHmOk = hardMode || !node.RequiresHardmodeTile;
                 int ownedNow = localModPlayer != null ? OwnershipScanner.Get(node.ItemType, localModPlayer).TotalOwnedNow : 0;
@@ -265,8 +263,7 @@ public static partial class ProgressionGraph
                 }
             }
 
-            // 2c. Scripted / Dialogue / Milestone Rewards (items outside ItemDropsDB/Shops/Recipes whose tooltip declares
-            //     a boss, event, or biome milestone, such as Starfarer Essences or quest gifts).
+            // Scripted or milestone rewards whose tooltip names a boss, event, or biome trigger.
             if (node.ScriptedReward != null && node.ScriptedReward.RequiredItemType <= 0 &&
                 IsScriptedRewardLiveMet(node.ScriptedReward, downedKeys, localPlayer, hardMode))
             {
@@ -277,9 +274,8 @@ public static partial class ProgressionGraph
                 continue;
             }
 
-            // 3. Catchable Critters (item.makeNPC > 0): unlocked strictly when the underlying critter NPC can spawn live.
-            //    Check the critter's own NPC spawnability and rarity rather than node.MinProgression so mod-added
-            //    Hardmode crafting recipes (e.g. Golden Dipping Vat -> Gold Butterfly) never lock Pre-Hardmode critters.
+            // Catchable critters (item.makeNPC > 0): check the critter NPC's own spawnability so mod-added
+            // Hardmode recipes (like Golden Dipping Vat) do not lock Pre-Hardmode critters.
             if (node.IsCatchableNpc && node.BannerNpcIds.Count == 0 &&
                 ContentSamples.ItemsByType != null && ContentSamples.ItemsByType.TryGetValue(node.ItemType, out Item critSample) &&
                 critSample.makeNPC > 0)
@@ -295,9 +291,8 @@ public static partial class ProgressionGraph
                 }
             }
 
-            // 4. Verified Real Ownership Fallback: if the player legitimately owns this item in their inventory,
-            //    banks, Magic Storage, or player-placed chests right now (never unlooted world-gen chests),
-            //    treat it as live obtainable with its exact owned supply so recipes propagate cleanly.
+            // Real ownership fallback: if the player owns this item in inventory, banks, Magic Storage,
+            // or player chests (never unlooted world-gen chests), unlock it with its owned count.
             if (localModPlayer != null)
             {
                 int heldQty = OwnershipScanner.Get(node.ItemType, localModPlayer).TotalOwnedNow;
@@ -311,9 +306,8 @@ public static partial class ProgressionGraph
             }
         }
 
-        // Passes 1..14: Fixed-point recipe + Shimmer + Bag/Crate + Pickaxe/Station/Item-Reward propagation.
-        // Enforces finite world supply on recipes so sparse placed tiles/chests (e.g. 5 Hellstone Bars) cannot satisfy
-        // 20-bar recipes, while still upgrading supply to InfiniteSupply once renewable ore/recipes unlock.
+        // Fixed-point propagation across recipes, Shimmer, bags/crates, pickaxe tiers, and item rewards.
+        // Enforces finite world supply so sparse placed bars (e.g. 5 Hellstone Bars) cannot unlock 20-bar recipes.
         for (int pass = 0; pass < 14; pass++)
         {
             bool changed = false;
@@ -823,7 +817,7 @@ public static partial class ProgressionGraph
                                 desc.Contains("first time") || desc.Contains("first kill")))
                 continue;
 
-            // Ignore purely positional/transient checks that depend on where the player is standing right now
+            // Ignore transient checks that depend on where the player is standing right now.
             bool isLocalEnv =
                 typeName.Contains("statue") ||
                 typeName.Contains("isday") || typeName.Contains("isnight") ||
@@ -895,7 +889,7 @@ public static partial class ProgressionGraph
     {
         if (npcType <= 0) return true;
 
-        // If the Town NPC is already living in the world right now, their shop is definitely available
+        // If the Town NPC is already living in the world, their shop is available.
         try { if (NPC.AnyNPCs(npcType)) return true; } catch { }
 
         // Vanilla Town NPC spawn/unlock checks
@@ -952,9 +946,9 @@ public static partial class ProgressionGraph
     }
 
     /// <summary>
-    /// Probes live AbstractNPCShop.FillShop + NPCLoader.ModifyActiveShop on active Town NPCs so dynamically
-    /// injected shop stock (e.g. GlobalNPC.ModifyActiveShop) is detected identically to live in-game shops.
-    /// Previous dynamic entries are cleared first so stock never leaks across worlds or transient events.
+    /// Probes live AbstractNPCShop.FillShop and NPCLoader.ModifyActiveShop on active Town NPCs so
+    /// stock added in GlobalNPC.ModifyActiveShop matches live in-game shops. Clears prior entries
+    /// first so stock does not leak across worlds or transient events.
     /// </summary>
     private static void RefreshDynamicActiveShops()
     {
@@ -1294,11 +1288,11 @@ public static partial class ProgressionGraph
     {
         if (c == null) return true;
 
-        // 1. Exact singleton checks for Terraria's transient positional/time/moon-phase/happiness conditions
+        // Singleton checks for transient positional, time, moon-phase, and happiness conditions.
         if (AlwaysReachableTransientConditions.Contains(c))
             return true;
 
-        // 2. Exact singleton checks for progression-gated biomes & events
+        // Singleton checks for progression-gated biomes and events.
         if (ReferenceEquals(c, Condition.InDungeon)) return NPC.downedBoss3;
         if (ReferenceEquals(c, Condition.InLihzhardTemple)) return NPC.downedGolemBoss;
         if (ReferenceEquals(c, Condition.InHallow)) return Main.hardMode;
@@ -1313,7 +1307,7 @@ public static partial class ProgressionGraph
         if (ReferenceEquals(c, Condition.BloodMoonOrHardmode)) return Main.hardMode || IsBloodMoonStageDowned();
         if (ReferenceEquals(c, Condition.EclipseOrBloodMoon)) return (Main.hardMode && NPC.downedMechBossAny) || IsBloodMoonStageDowned();
 
-        // 3. Custom modded conditions: handle progression-gated biomes & purely positional environment checks
+        // Custom modded conditions: enforce progression-gated biomes and ignore transient positional checks.
         string txt = ((c.Description?.Value ?? "") + " " + (c.Description?.Key ?? "")).ToLowerInvariant();
         if (txt.Contains("moon phase") || txt.Contains("moonphase"))
             return true;

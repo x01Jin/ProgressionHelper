@@ -52,7 +52,7 @@ public static partial class ProgressionGraph
                 string firstWord = head.DisplayName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
                 bool matchedViaApi = false;
 
-                // 1. Exact tModLoader ModItem.IsArmorSet check across candidate same-mod pieces
+                // Exact ModItem.IsArmorSet check across same-mod pieces
                 ModItem headMi = ItemLoader.GetItem(head.ItemType);
                 if (headMi != null && ContentSamples.ItemsByType != null &&
                     ContentSamples.ItemsByType.TryGetValue(head.ItemType, out Item headSample))
@@ -87,7 +87,7 @@ public static partial class ProgressionGraph
                     }
                 }
 
-                // 2. Fallback prefix matching (handles Vanilla sets like Hallowed, Cobalt, Titanium, etc.)
+                // Prefix fallback for vanilla sets (Hallowed, Cobalt, Titanium, etc.)
                 if (!matchedViaApi)
                 {
                     var prefixesToTry = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -444,14 +444,14 @@ public static partial class ProgressionGraph
             return;
         }
 
-        // 1. Utility tools (pickaxes, axes, hammers, fishing poles, hooks, mounts, light pets) benefit all classes.
+        // Utility tools (pickaxes, axes, hammers, fishing poles, hooks, mounts, light pets) apply to every class.
         if (node.Category == PlannerCategory.Tools && node.IsTool)
         {
             node.IsUniversalBenefit = true;
             return;
         }
 
-        // 2. Weapons use exact tModLoader DamageClass inheritance (supports hybrids and classless weapons)
+        // Weapons use DamageClass inheritance (handles hybrids and classless weapons).
         if (node.Category == PlannerCategory.Weapons)
         {
             if (isClasslessWeapon || matchedWeaponClasses == null || matchedWeaponClasses.Count == 0)
@@ -466,7 +466,7 @@ public static partial class ProgressionGraph
             return;
         }
 
-        // 3. Ammo with damage is class-specific (usually Ranged)
+        // Damaging ammo belongs to its ammo damage class (usually Ranged).
         if (sample.ammo > 0 && sample.damage > 0)
         {
             string ammoCls = node.ClassName != "Other" ? node.ClassName : "Ranged";
@@ -474,11 +474,11 @@ public static partial class ProgressionGraph
             return;
         }
 
-        // 4. Mana restoration potions are Magic-specific
+        // Mana restoration potions belong to Magic.
         if (sample.healMana > 0 && sample.healLife <= 0)
             node.RelevantClasses.Add("Magic");
 
-        // 5. Dynamic tooltip + buff + SetBonus word-boundary analysis across ALL loaded classes
+        // Tooltip, buff, and set-bonus keyword matching across loaded classes.
         if (!string.IsNullOrWhiteSpace(lowerTooltip))
         {
             foreach (var kv in classKeywords)
@@ -494,7 +494,7 @@ public static partial class ProgressionGraph
             }
         }
 
-        // 6. Universal combat/mobility/survival benefit
+        // Universal combat, mobility, and survival benefits.
         if (node.RelevantClasses.Count == 0)
         {
             bool universal =
@@ -564,14 +564,14 @@ public static partial class ProgressionGraph
 
         DamageClass dc = item.DamageType;
 
-        // 1. Check direct CountsAsClass against the 4 core Terraria combat classes
+        // Check CountsAsClass against the 4 core Terraria combat classes.
         var coreMatches = new List<string>(4);
         if (dc.CountsAsClass(DamageClass.Summon)) coreMatches.Add("Summon");
         if (dc.CountsAsClass(DamageClass.Melee)) coreMatches.Add("Melee");
         if (dc.CountsAsClass(DamageClass.Ranged)) coreMatches.Add("Ranged");
         if (dc.CountsAsClass(DamageClass.Magic)) coreMatches.Add("Magic");
 
-        // 2. If CountsAsClass matched none, check modifier inheritance (catches all-class / average / multi-scaling classes)
+        // Fall back to modifier inheritance for all-class / multi-scaling classes.
         if (coreMatches.Count == 0)
         {
             bool inhSummon = SafeInheritsModifier(dc, DamageClass.Summon);
@@ -605,7 +605,7 @@ public static partial class ProgressionGraph
             return;
         }
 
-        // 3. Independent modded class (e.g. Rogue, Bard, Healer, Clicker): collapse sub-classes (e.g. Stealth -> Rogue)
+        // Modded class (Rogue, Bard, Healer, Clicker): collapse sub-classes like Stealth into their parent.
         DamageClass root = dc;
         try
         {
@@ -793,8 +793,8 @@ public static partial class ProgressionGraph
             foreach (string st in node.WeaponSubTypes)
                 allSet.Add(st);
 
-            // Populate each class's dropdown strictly from single-class weapons so hybrid weapons
-            // (e.g. Melee/Ranged) never leak another class's sub-types into the dropdown.
+            // Populate each class dropdown from single-class weapons only so hybrids
+            // (e.g. Melee/Ranged) do not leak another class's sub-types.
             var targetMap = node.RelevantClasses.Count == 1 ? perClass : perClassHybridFallback;
             foreach (string cls in node.RelevantClasses)
             {
@@ -968,8 +968,8 @@ public static partial class ProgressionGraph
             .OrderByDescending(x => x.Norm.Length)
             .ToList();
 
-        // Pre-index item display names by normalized token signature so phrases like "Tier 2 Stellaglyph"
-        // match "Stellaglyph (Tier 2)" dynamically across any mod.
+        // Pre-index item names by normalized token signature so phrases like "Tier 2 Stellaglyph"
+        // match "Stellaglyph (Tier 2)" across any mod.
         var itemsByTokenSig = new Dictionary<string, List<ItemNode>>(StringComparer.OrdinalIgnoreCase);
         foreach (ItemNode n in AllNodes)
         {
@@ -1040,7 +1040,7 @@ public static partial class ProgressionGraph
         if (low.Contains("hallow") || low.Contains("astral") || (low.Contains("hardmode") && !low.Contains("pre-hardmode")))
             info.RequiresHardmode = true;
 
-        // 1. Match BossDiscovery stages (longest normalized name first, masking matched spans to avoid partial overlaps)
+        // Match BossDiscovery stages longest-name first, masking matched spans to prevent partial overlaps.
         foreach (var (stage, norm) in sortedStages)
         {
             int idx = IndexOfWholePhrase(residual, norm);
@@ -1054,7 +1054,7 @@ public static partial class ProgressionGraph
         if (info.RequiredStageKeys.Count >= 2 && residual.Contains(" or ") && !residual.Contains(" and "))
             info.RequireAllStages = false;
 
-        // 2. Match standard vanilla progression milestones / events in remaining text
+        // Standard vanilla milestones and events in remaining text.
         if (residual.Contains("all vanilla bosses") || residual.Contains("moon lord") || residual.Contains("moonlord"))
             info.RequiredVanillaTier = Math.Max(info.RequiredVanillaTier, 18f);
         if (residual.Contains("all mechanical") || residual.Contains("three mechanical"))
@@ -1074,7 +1074,7 @@ public static partial class ProgressionGraph
         if (residual.Contains("ice queen"))
             info.RequiresIceQueen = true;
 
-        // 3. Match item-based triggers ("Obtained after placing a <Item>" / "finding a <Item>")
+        // Item-based triggers ("after placing a <Item>" or "finding a <Item>").
         if (info.RequiredStageKeys.Count == 0 && info.RequiredVanillaTier <= 0f)
         {
             string itemPhrase = ExtractReferencedItemPhrase(low);
@@ -1090,7 +1090,7 @@ public static partial class ProgressionGraph
             }
         }
 
-        // 4. Match anytime Pre-Hardmode biome visits (e.g. "Obtained after visiting a Graveyard")
+        // Anytime Pre-Hardmode biome visits (e.g. "after visiting a Graveyard").
         if (!info.IsRecognized && low.Contains("visiting"))
         {
             foreach (string bio in AnytimeRewardBiomes)

@@ -11,9 +11,8 @@ using Terraria.ModLoader.Utilities;
 namespace ProgressionHelper.Core;
 
 /// <summary>
-/// Dynamically analyzes loaded ModNPC.SpawnChance IL once at mod load to extract exact,
-/// non-hardcoded progression flag gates (Main.hardMode, NPC.downed*, mod DownedBossSystem.*,
-/// and SpawnCondition.* tiers) with zero runtime side effects.
+/// Reads ModNPC.SpawnChance and Terraria.NPC.SpawnNPC IL once at mod load to extract
+/// progression flag gates (Main.hardMode, NPC.downed*, mod DownedBossSystem.*, SpawnCondition.*).
 /// </summary>
 public static partial class NpcSpawnAnalyzer
 {
@@ -577,9 +576,8 @@ public static partial class NpcSpawnAnalyzer
     }
 
     /// <summary>
-    /// Dynamically analyzes Terraria.NPC.SpawnNPC IL via the unified CFG reachability engine with zero
-    /// hardcoded NPC IDs. Extracts exact live gates for Main.hardMode, Main.hardMode || Main.remixWorld
-    /// (e.g. Mimic / Ice Mimic), NPC.downed*, and gated biome zones (Hallow, Dungeon, Temple, Meteor).
+    /// Extracts live spawn gates from Terraria.NPC.SpawnNPC IL (Main.hardMode, RemixWorld pairs,
+    /// NPC.downed*, and gated biomes like Hallow, Dungeon, Temple, and Meteor).
     /// </summary>
     private static int AnalyzeVanillaSpawnNpc()
     {
@@ -660,8 +658,7 @@ public static partial class NpcSpawnAnalyzer
                 if (low.EndsWith(".hardmode")) hardModeTokens = spec.Tokens;
                 else if (low.EndsWith(".remixworld")) remixTokens = spec.Tokens;
 
-                // Skip non-progression world seeds unless paired below, and skip evil zones here
-                // (evil exclusivity is already handled cleanly via Bestiary biomes in ProgressionGraph).
+                // Skip non-progression world seeds unless paired below; evil exclusivity is handled by Bestiary biomes.
                 if (spec.EstProg <= 0f) continue;
 
                 HashSet<int> withoutFlag = RunFlagGatedCfgBfs(insns, offsetToIdx, npcIdsAtIdx, spec.Tokens, localToFlagToken, inlineFlagTokenByIdx: null);
@@ -777,8 +774,7 @@ public static partial class NpcSpawnAnalyzer
         if (string.IsNullOrWhiteSpace(label)) return 0f;
         string s = label.ToLowerInvariant();
 
-        // Dynamically match against BossDiscovery.Stages first so any content mod's downed* flags
-        // (Thorium, Fargo's Souls, Spirit, Calamity, Stars Above, etc.) resolve to their exact stage tier.
+        // Match BossDiscovery stages first so modded downed* flags map to their BossChecklist tier.
         string cleaned = s;
         int dot = cleaned.LastIndexOf('.');
         if (dot >= 0 && dot + 1 < cleaned.Length) cleaned = cleaned[(dot + 1)..];

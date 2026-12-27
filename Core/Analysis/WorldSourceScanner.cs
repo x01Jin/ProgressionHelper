@@ -9,10 +9,8 @@ using Terraria.ObjectData;
 namespace ProgressionHelper.Core;
 
 /// <summary>
-/// Scans the active world's generated tiles and accessible unlocked world-gen chests
-/// purely for obtainability discovery (never for ownership).
-/// Solves the modded-Terraria problem where QoL mods (e.g. AlchemistNPCLite, Fargo's, Calamity)
-/// add locked shops or recipes to natural world items like Jungle Spores, herbs, ores, or chest loot.
+/// Scans active world tiles and unlocked world-gen chests for obtainability discovery (not ownership).
+/// Keeps naturally gatherable world items obtainable even if a mod adds a late-game shop or recipe for them.
 /// </summary>
 public static class WorldSourceScanner
 {
@@ -128,7 +126,7 @@ public static class WorldSourceScanner
         bool canDungeon = NPC.downedBoss3;
         bool canTemple = NPC.downedGolemBoss;
 
-        // 1. Scan Main.tile once for distinct accessible (tileType, frameBucket) variants AND exact tile counts
+        // Scan Main.tile once for accessible (tileType, frameBucket) samples and total tile counts.
         var keyCounts = new Dictionary<long, int>(2048);
         var variantCountByTile = new Dictionary<ushort, int>(256);
         var representatives = new List<(int X, int Y, ushort TileType, long Key)>(1024);
@@ -281,7 +279,7 @@ public static class WorldSourceScanner
         // Items found ONLY as placed TileID.MetalBars are always finite decorative bar stacks
         WorldMetalBarItems.ExceptWith(nonMetalBarTileItems);
 
-        // 2. Scan accessible, unlocked, non-player world-gen chests purely for obtainability discovery (tracking exact stack totals)
+        // Scan accessible, unlocked, non-player world-gen chests for obtainability and stack counts.
         if (Main.chest != null)
         {
             for (int i = 0; i < Main.maxChests; i++)

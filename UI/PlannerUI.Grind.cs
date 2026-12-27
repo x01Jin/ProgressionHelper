@@ -201,14 +201,12 @@ public sealed partial class PlannerUIState
                     }
                     DrawCleanText(sb, Truncate(subLine, textMaxChars), new Vector2(slot.Right + 10, card.Y + 42), pal.Muted, 0.70f);
 
-                    // Open Interactive Visual Acquisition Graph Modal
                     Rectangle graphBtn = new(card.Right - 134, card.Y + 18, 94, 26);
                     if (DrawIconButton(sb, graphBtn, PlannerIconId.Crystal, "Graph", pal, pal.Accent, mouse, leftClick && view.Contains(mouse)))
                     {
                         openGraphItem = itemType;
                     }
 
-                    // Remove from Grind List
                     Rectangle delBtn = new(card.Right - 34, card.Y + 18, 26, 26);
                     if (DrawIconOnlyButton(sb, delBtn, PlannerIconId.Trash, pal, pal.Missing, mouse, leftClick && view.Contains(mouse)))
                     {
@@ -254,7 +252,7 @@ public sealed partial class PlannerUIState
                          plan.MobFarms.Count == 0 && plan.ResourcesToGather.Count == 0;
             if (empty)
             {
-                DrawCleanTextCentered(sb, "Every pinned item in your Grind Planner is already owned!", view, pal.Owned, 0.86f);
+                DrawCleanTextCentered(sb, "Every pinned item in your Grind Planner is already owned", view, pal.Owned, 0.86f);
                 measuredY = 40;
                 return;
             }

@@ -205,7 +205,7 @@ public static class OwnershipScanner
             }
         }
 
-        // 1. Equipped gear, all loadouts, modded accessory slots (e.g. WingSlotExtra)
+        // Equipped gear, loadouts, and extra modded accessory slots (e.g. WingSlotExtra)
         AddItems(player.armor, (o, s) => o.Equipped += s);
         AddItems(player.miscEquips, (o, s) => o.Equipped += s);
         if (player.Loadouts != null)
@@ -224,24 +224,24 @@ public static class OwnershipScanner
         }
         catch { }
 
-        // 2. Inventory + mouse item
+        // Inventory and item currently held on cursor
         AddItems(player.inventory, (o, s) => o.Inventory += s);
         if (Main.mouseItem != null && !Main.mouseItem.IsAir && Main.mouseItem.type > 0)
             GetOrCreate(Main.mouseItem.type).Inventory += Math.Max(1, Main.mouseItem.stack);
 
-        // 3. Personal banks
+        // Personal banks (piggy bank, safe, defender's forge, void vault)
         AddItems(player.bank?.item, (o, s) => o.PiggyBank += s);
         AddItems(player.bank2?.item, (o, s) => o.Safe += s);
         AddItems(player.bank3?.item, (o, s) => o.DefendersForge += s);
         AddItems(player.bank4?.item, (o, s) => o.VoidVault += s);
 
-        // 4. Merge cached heavy storage scans
+        // Cached Magic Storage and player chest counts
         foreach (var kv in HeavyMagicStorage)
             GetOrCreate(kv.Key).MagicStorage += kv.Value;
         foreach (var kv in HeavyWorldChests)
             GetOrCreate(kv.Key).WorldChests += kv.Value;
 
-        // 5. Sync EverAcquired & Pinned flags
+        // Update ever-acquired history and pinned status
         if (mp != null)
         {
             foreach (var kv in Cache)
