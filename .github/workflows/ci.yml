@@ -46,6 +46,8 @@ jobs:
               "icon_small.png": (30, 30),
               "icon_workshop.png": (512, 512),
               "Assets/AnimatedBook.png": (288, 40),
+              "Assets/ModListJacket.png": (480, 92),
+              "Assets/CompassRose.png": (256, 64),
               "Assets/ModIconSmall.png": (30, 30),
               "Assets/Icons.png": (160, 16),
               "Assets/PanelFrame.png": (24, 24),

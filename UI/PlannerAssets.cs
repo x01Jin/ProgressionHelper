@@ -28,6 +28,8 @@ public static class PlannerAssets
     public static Asset<Texture2D> Icons { get; private set; }
     public static Asset<Texture2D> ModIconSmall { get; private set; }
     public static Asset<Texture2D> AnimatedBook { get; private set; }
+    public static Asset<Texture2D> ModListJacket { get; private set; }
+    public static Asset<Texture2D> CompassRose { get; private set; }
 
     public static void Load()
     {
@@ -36,6 +38,8 @@ public static class PlannerAssets
         Icons = ModContent.Request<Texture2D>("ProgressionHelper/Assets/Icons", AssetRequestMode.AsyncLoad);
         ModIconSmall = ModContent.Request<Texture2D>("ProgressionHelper/Assets/ModIconSmall", AssetRequestMode.AsyncLoad);
         AnimatedBook = ModContent.Request<Texture2D>("ProgressionHelper/Assets/AnimatedBook", AssetRequestMode.AsyncLoad);
+        ModListJacket = ModContent.Request<Texture2D>("ProgressionHelper/Assets/ModListJacket", AssetRequestMode.AsyncLoad);
+        CompassRose = ModContent.Request<Texture2D>("ProgressionHelper/Assets/CompassRose", AssetRequestMode.AsyncLoad);
     }
 
     public static void Unload()
@@ -45,6 +49,8 @@ public static class PlannerAssets
         Icons = null;
         ModIconSmall = null;
         AnimatedBook = null;
+        ModListJacket = null;
+        CompassRose = null;
     }
 
     public static void DrawNineSlice(SpriteBatch sb, Texture2D tex, Rectangle dest, int corner, Color tint)
