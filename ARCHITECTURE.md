@@ -21,16 +21,22 @@ Progression Helper splits game-state analysis (`Core/`) from UI drawing and inpu
 #### `Core/Analysis/`
 
 - `BossDiscovery.cs` queries the required BossChecklist mod via `Mod.Call` (keeping a defensive vanilla fallback if the call returns empty) and orders bosses, mini-bosses, and events by progression weight.
-- `NpcSpawnAnalyzer.cs` reads `ModNPC.SpawnChance` IL (static `bool` fields and getters, `static bool[]` downed arrays, `Zone*` biome checks, `SpawnCondition.*`, and constant-zero subworld overrides) and runs `Terraria.NPC.SpawnNPC` through the CFG reachability engine.
-- `DynamicContentAnalyzer.cs` extends `NpcSpawnAnalyzer` with `RunFlagGatedCfgBfs` (local-variable flag caching, `ldc.i4.0` pruning, single unconditional `br` forwarding, and inline `AddWithCondition` guards). It extracts `ModItem.CanUseItem(Player)` gates, vanilla Traveling Merchant stock, vanilla and modded fishing catches, Angler quest rewards, and `WorldGen.ShakeTree` fruits.
-- `WorldSourceScanner.cs` scans accessible world tiles and unlocked world-gen chests while honoring `TileLoader.CanKillTile`, `Chest.IsLocked`, progression-locked walls, and finite tile, bar, and chest counts.
+- `IlCfgEngine.cs` provides the shared, Terraria-independent IL decoder and flag-gated CFG reachability solver (`RunFlagGatedCfgBfs`). It handles both Release and Debug IL (condition temp spills, merge-point returns, cached locals, `ldc.i4.0` short-circuits, negated ORs, static `bool[]` arrays, and inline guards).
+- `NpcSpawnAnalyzer.cs` runs `IlCfgEngine` over `ModBiome.IsBiomeActive`, `Terraria.NPC.SpawnNPC`, `GlobalNPC.EditSpawnPool`, and `ModNPC.SpawnChance` (including 1-hop same-mod helpers, `InModBiome<T>()` gate propagation, `SpawnCondition.*`, and non-overriding scripted `ModNPC`s).
+- `DynamicContentAnalyzer.cs` extends `NpcSpawnAnalyzer` using `IlCfgEngine` to extract `ModItem.CanUseItem(Player)` gates, vanilla Traveling Merchant stock, vanilla and modded fishing catches, Angler quest rewards, and `WorldGen.ShakeTree` fruits.
+- `WorldSourceScanner.cs` scans accessible world tiles and unlocked world-gen chests while honoring `TileLoader.CanKillTile`, `Chest.IsLocked`, progression-locked walls, Hardmode/vault enclosing structures, and finite tile, bar, and chest counts.
 - `OwnershipScanner.cs` scans inventory, banks, `ModAccessorySlot` slots, Magic Storage hearts, and player-owned chests (`KnownPlayerChests` saved per world), gated by an inventory hash.
 
 #### `Core/Graph/`
 
+- `ProgressionRules.cs` holds the pure, Terraria-independent progression rules shared by the runtime graph and the test suite: finite-supply recipe math, world-tile supply thresholds, crate and lockbox tier gating, Pre-Hardmode chest guards, and static flag/zone classifiers.
 - `ProgressionGraph.cs` runs once in `PostAddRecipes` to index `ContentSamples.ItemsByType`, `Main.ItemDropsDB`, `NPCShopDatabase`, `Main.recipe`, Shimmer transforms, banner-to-NPC bindings, dynamic sources, multi-tier event stages, and boss-minion links.
-- `ProgressionGraph.Live.cs` recomputes live obtainability (`RefreshLiveAvailability`) with `ModItem.CanUseItem` checks, cached per-NPC Bestiary metadata, unified `IsConditionReachableLive(Condition)` evaluation, `ModNPC.CanTownNPCSpawn`, biome-aware shop probing, 14-pass fixed-point propagation, and spoiler-safe lock reasons.
+- `ProgressionGraph.Live.cs` recomputes live obtainability (`RefreshLiveAvailability`) with `ModItem.CanUseItem` checks, cached per-NPC Bestiary metadata, unified `IsConditionReachableLive(Condition)` evaluation, `ModNPC.CanTownNPCSpawn`, biome-aware shop probing, finite-supply 14-pass fixed-point propagation, and spoiler-safe lock reasons.
 - `ProgressionGraph.Classification.cs` resolves weapon classes through `DamageClass.CountsAsClass` and `GetModifierInheritance`, assigns class-aware weapon sub-types, propagates armor-set classes, detects vanity items, and parses scripted reward tooltips.
+
+#### `tests/`
+
+- `tests/ProgressionHelper.Tests/` runs standalone xUnit regression and invariant tests directly against `IlCfgEngine.cs` and `ProgressionRules.cs` in both Debug and Release configurations (excluded from `.tmod` packaging and run automatically in CI).
 
 #### `Core/Planning/`
 
@@ -67,6 +73,6 @@ Progression Helper splits game-state analysis (`Core/`) from UI drawing and inpu
 
 ## Known engine boundaries
 
-- **Global spawn pool injectors (`GlobalNPC.EditSpawnPool`).** `NpcSpawnAnalyzer` inspects `ModNPC.SpawnChance` and `Terraria.NPC.SpawnNPC`. NPCs added only inside `GlobalNPC.EditSpawnPool` rely on Bestiary biome tags, enemy stat tiers, drop rule conditions, and `BestiaryTracker.Kills`.
+- **Deep multi-hop spawn helpers.** `NpcSpawnAnalyzer` inlines 1-hop same-mod helper methods inside `SpawnChance` and `EditSpawnPool`. Deeply nested custom spawn managers or reflection-driven spawners fall back to Bestiary biome tags, enemy stat tiers, drop rule conditions, and `BestiaryTracker.Kills`.
 - **Multiplayer tile visibility.** Singleplayer clients hold the full `Main.tile` array. Multiplayer clients hold synced chunks around players, so `WorldSourceScanner` scans loaded chunks while chests, crates, mobs, shops, fishing, and recipes resolve normally.
 - **Hot-reload reference warning.** Calling `BossChecklist.Call("GetBossInfoDictionary", mod, ...)` keeps a `Mod` reference inside BossChecklist until BossChecklist unloads. This only occurs during single-mod hot-reloads in development.

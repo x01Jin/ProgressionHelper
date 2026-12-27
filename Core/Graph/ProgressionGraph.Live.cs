@@ -241,11 +241,11 @@ public static partial class ProgressionGraph
                     tileMinPick <= maxLivePickPower)
                 {
                     int tileCount = WorldSourceScanner.WorldTileItemCounts.TryGetValue(node.ItemType, out int tc) ? tc : 1;
-                    bool isFiniteDecorative = WorldSourceScanner.WorldMetalBarItems.Contains(node.ItemType) || tileCount < 20;
+                    bool isMetalBarOnly = WorldSourceScanner.WorldMetalBarItems.Contains(node.ItemType);
+                    int supply = ProgressionRules.ComputeWorldTileSupply(tileCount, isMetalBarOnly, chestCount, ownedNow, InfiniteSupply);
+                    bool isFiniteDecorative = supply < InfiniteSupply;
                     node.IsLiveObtainable = true;
-                    node.LiveMaxSupply = isFiniteDecorative
-                        ? Math.Min(InfiniteSupply, tileCount + chestCount + ownedNow)
-                        : InfiniteSupply;
+                    node.LiveMaxSupply = supply;
                     node.LiveReason = isFiniteDecorative
                         ? $"World Tile ({tileCount} in world)"
                         : (tileMinPick > 0 ? $"World Tile (Pick {tileMinPick}%)" : "World Tile / Harvest");
@@ -253,7 +253,8 @@ public static partial class ProgressionGraph
                     continue;
                 }
 
-                if (WorldSourceScanner.WorldChestItems.Contains(node.ItemType))
+                if (WorldSourceScanner.WorldChestItems.Contains(node.ItemType) &&
+                    !ProgressionRules.IsPreHardmodeChestItemBlocked(node.Rare, ItemRarityID.Count, node.RequiresHardmodeTile, hardMode))
                 {
                     node.IsLiveObtainable = true;
                     node.LiveMaxSupply = Math.Min(InfiniteSupply, Math.Max(1, chestCount) + ownedNow);
@@ -308,6 +309,7 @@ public static partial class ProgressionGraph
 
         // Fixed-point propagation across recipes, Shimmer, bags/crates, pickaxe tiers, and item rewards.
         // Enforces finite world supply so sparse placed bars (e.g. 5 Hellstone Bars) cannot unlock 20-bar recipes.
+        var recipeSupplyBuf = new List<(int Available, int Required)>(8);
         for (int pass = 0; pass < 14; pass++)
         {
             bool changed = false;
@@ -325,9 +327,11 @@ public static partial class ProgressionGraph
                     tileMinPick > 0 && tileMinPick <= maxLivePickPower)
                 {
                     int tileCount = WorldSourceScanner.WorldTileItemCounts.TryGetValue(node.ItemType, out int tc) ? tc : 1;
-                    bool isFiniteDecorative = WorldSourceScanner.WorldMetalBarItems.Contains(node.ItemType) || tileCount < 20;
+                    bool isMetalBarOnly = WorldSourceScanner.WorldMetalBarItems.Contains(node.ItemType);
+                    int supply = ProgressionRules.ComputeWorldTileSupply(tileCount, isMetalBarOnly, 0, 0, InfiniteSupply);
+                    bool isFiniteDecorative = supply < InfiniteSupply;
                     node.IsLiveObtainable = true;
-                    node.LiveMaxSupply = isFiniteDecorative ? Math.Min(InfiniteSupply, tileCount) : InfiniteSupply;
+                    node.LiveMaxSupply = supply;
                     node.LiveReason = isFiniteDecorative
                         ? $"Mineable ({tileCount} in world, Pick {tileMinPick}%)"
                         : $"Mineable (Pick {tileMinPick}%)";
@@ -423,25 +427,12 @@ public static partial class ProgressionGraph
                     if (!AreRecipeProgressConditionsMet(rec.Conditions))
                         continue;
 
-                    int craftSupply = InfiniteSupply;
-                    bool allIngOk = true;
+                    recipeSupplyBuf.Clear();
                     foreach (var (ingType, reqStack) in rec.Ingredients)
-                    {
-                        int avail = GetIngredientOrGroupLiveSupply(ingType, rec.AcceptedGroups);
-                        if (avail < reqStack)
-                        {
-                            allIngOk = false;
-                            break;
-                        }
-                        if (avail < InfiniteSupply)
-                        {
-                            int crafts = avail / Math.Max(1, reqStack);
-                            int outQty = (int)Math.Min(InfiniteSupply, (long)Math.Max(1, crafts) * Math.Max(1, rec.ResultStack));
-                            if (outQty < craftSupply) craftSupply = outQty;
-                        }
-                    }
+                        recipeSupplyBuf.Add((GetIngredientOrGroupLiveSupply(ingType, rec.AcceptedGroups), reqStack));
 
-                    if (allIngOk && (!node.IsLiveObtainable || craftSupply > node.LiveMaxSupply))
+                    int craftSupply = ProgressionRules.ComputeRecipeCraftSupply(recipeSupplyBuf, rec.ResultStack, InfiniteSupply);
+                    if (craftSupply > 0 && (!node.IsLiveObtainable || craftSupply > node.LiveMaxSupply))
                     {
                         node.IsLiveObtainable = true;
                         node.LiveMaxSupply = Math.Max(node.LiveMaxSupply, craftSupply);
@@ -681,14 +672,7 @@ public static partial class ProgressionGraph
     }
 
     private static bool IsOppositeEvilCrate(string displayName)
-    {
-        if (string.IsNullOrWhiteSpace(displayName)) return false;
-        string s = displayName.ToLowerInvariant();
-        if (!s.Contains("crate")) return false;
-        if (WorldGen.crimson && (s.Contains("corrupt") || s.Contains("defiled"))) return true;
-        if (!WorldGen.crimson && (s.Contains("crimson") || s.Contains("hematic"))) return true;
-        return false;
-    }
+        => ProgressionRules.IsOppositeEvilCrate(displayName, WorldGen.crimson, Main.hardMode, Main.drunkWorld);
 
     /// <summary>
     /// Single source of truth for whether a mob drop is currently spawnable and droppable in the live world.
@@ -801,8 +785,8 @@ public static partial class ProgressionGraph
             string desc = (cond.GetConditionDescription() ?? "").ToLowerInvariant();
             string combined = typeName + " " + desc;
 
-            // Vanilla combined positional + progression conditions (would falsely return false while standing in Forest)
-            if (typeName.Contains("soulofnight") || typeName.Contains("souloflight"))
+            // Combined positional + Hardmode soul conditions (would falsely return false while standing in Forest)
+            if (typeName.Contains("soulofnight") || typeName.Contains("souloflight") || typeName.Contains("soulofplight"))
             {
                 if (!Main.hardMode) return false;
                 continue;

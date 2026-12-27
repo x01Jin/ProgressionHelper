@@ -1,0 +1,175 @@
+using System;
+using System.Collections.Generic;
+
+namespace ProgressionHelper.Core;
+
+/// <summary>
+/// Pure, Terraria-independent progression rules, finite-supply recipe math, crate/lockbox gating,
+/// and flag-name classifiers. Shared by the runtime graph and the standalone regression test suite.
+/// </summary>
+public static class ProgressionRules
+{
+    public const int InfiniteSupply = 999999;
+    public const int VanillaLightRedRarity = 4;
+
+    public static bool IsCustomModRarity(int rare, int vanillaRarityCount) => rare >= vanillaRarityCount;
+
+    /// <summary>
+    /// Computes the maximum craftable output quantity for a recipe given each ingredient's
+    /// live available supply and required stack. Returns 0 if any ingredient is short.
+    /// </summary>
+    public static int ComputeRecipeCraftSupply(
+        IReadOnlyList<(int Available, int Required)> ingredients,
+        int resultStack,
+        int infiniteSupply = InfiniteSupply)
+    {
+        if (ingredients == null) return infiniteSupply;
+        int craftSupply = infiniteSupply;
+        int outStack = Math.Max(1, resultStack);
+
+        for (int i = 0; i < ingredients.Count; i++)
+        {
+            int avail = ingredients[i].Available;
+            int req = Math.Max(1, ingredients[i].Required);
+            if (avail < req)
+                return 0;
+
+            if (avail < infiniteSupply)
+            {
+                int crafts = avail / req;
+                int outQty = (int)Math.Min(infiniteSupply, (long)Math.Max(1, crafts) * outStack);
+                if (outQty < craftSupply)
+                    craftSupply = outQty;
+            }
+        }
+
+        return craftSupply;
+    }
+
+    /// <summary>
+    /// Computes the live finite or infinite supply of a placed world tile source.
+    /// Decorative metal bar stacks and sparse tiles (&lt; 20 tiles) stay finite so small world-gen
+    /// accents (such as 5 placed Hellstone Bars) cannot unlock high-cost recipes.
+    /// </summary>
+    public static int ComputeWorldTileSupply(
+        int tileCount,
+        bool isMetalBarOnly,
+        int chestCount,
+        int ownedNow,
+        int infiniteSupply = InfiniteSupply)
+    {
+        bool isFinite = isMetalBarOnly || tileCount < 20;
+        if (!isFinite) return infiniteSupply;
+        long total = Math.Max(0, tileCount) + Math.Max(0, chestCount) + Math.Max(0, ownedNow);
+        return (int)Math.Min(infiniteSupply, Math.Max(1L, total));
+    }
+
+    /// <summary>
+    /// Estimates progression tier requirements for fishing crates and Dungeon/Underworld lockboxes.
+    /// Restricted strictly to crates and lockboxes so raw materials like Obsidian are never misclassified.
+    /// </summary>
+    public static float EstimateCrateOrLockboxStage(string itemName, bool isFishingCrate, bool isHmCrate)
+    {
+        if (isHmCrate) return 7f;
+        if (string.IsNullOrWhiteSpace(itemName)) return 0f;
+        string s = itemName.ToLowerInvariant();
+        bool isLockbox = s.Contains("lock box") || s.Contains("lockbox");
+        if (!isFishingCrate && !isLockbox) return 0f;
+        if (s.Contains("dungeon") || s.Contains("stockade") || isLockbox)
+            return 5f;
+        if (s.Contains("obsidian") || s.Contains("hellstone"))
+            return 3f;
+        return 0f;
+    }
+
+    /// <summary>
+    /// Blocks opposite-evil Pre-Hardmode fishing crates in non-Drunk worlds.
+    /// </summary>
+    public static bool IsOppositeEvilCrate(string displayName, bool isCrimsonWorld, bool hardMode, bool drunkWorld)
+    {
+        if (hardMode || drunkWorld || string.IsNullOrWhiteSpace(displayName)) return false;
+        string s = displayName.ToLowerInvariant();
+        if (!s.Contains("crate")) return false;
+        if (isCrimsonWorld && (s.Contains("corrupt") || s.Contains("defiled"))) return true;
+        if (!isCrimsonWorld && (s.Contains("crimson") || s.Contains("hematic"))) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Prevents unlocked modded Hardmode-structure chests (for example, biomes generated at worldgen
+    /// with Hardmode bars or LightRed+ weapons) from leaking Hardmode items into Pre-Hardmode.
+    /// Custom ModRarity IDs (&gt;= vanillaRarityCount) are never assumed Hardmode.
+    /// </summary>
+    public static bool IsPreHardmodeChestItemBlocked(int rare, int vanillaRarityCount, bool requiresHardmodeTile, bool hardMode)
+    {
+        if (hardMode) return false;
+        if (requiresHardmodeTile) return true;
+        return rare >= VanillaLightRedRarity && !IsCustomModRarity(rare, vanillaRarityCount);
+    }
+
+    /// <summary>
+    /// Classifies static bool fields and zero-argument static bool getters as permanent
+    /// world-progression flags vs difficulty/world-mode flags.
+    /// </summary>
+    public static void ClassifyStaticFlag(string declaringType, string memberName, out bool accepted, out bool isProgressionCore)
+    {
+        accepted = false;
+        isProgressionCore = false;
+        if (string.IsNullOrWhiteSpace(memberName)) return;
+
+        string m = memberName.ToLowerInvariant();
+        if (m.StartsWith("get_")) m = m[4..];
+        string t = (declaringType ?? "").ToLowerInvariant();
+
+        if (m == "hardmode" || m.StartsWith("downed") || m.Contains("downed") ||
+            m.Contains("hasdefeated") ||
+            (t == "npc" && m.StartsWith("saved")))
+        {
+            accepted = true;
+            isProgressionCore = true;
+            return;
+        }
+
+        if (m == "expertmode" || m == "mastermode" || m == "revenge" || m == "death" ||
+            m == "eternitymode" || m == "masochistmode" ||
+            m == "getfixedboi" || m == "fortheworthy" || m == "zenithworld")
+        {
+            accepted = true;
+            isProgressionCore = false;
+        }
+    }
+
+    public static bool IsWorldSeedOrModeFlag(string memberName)
+    {
+        if (string.IsNullOrWhiteSpace(memberName)) return false;
+        string m = memberName.ToLowerInvariant();
+        if (m.StartsWith("get_")) m = m[4..];
+        return m is "remixworld" or "drunkworld" or "notthebeesworld" or "getgoodworld"
+            or "tenthanniversaryworld" or "dontstarveworld" or "notrapsworld" or "zenithworld"
+            or "crimson" or "xmas" or "halloween";
+    }
+
+    /// <summary>
+    /// Maps progression-gated zone or biome helper names (vanilla Zone* getters and common mod
+    /// helpers like InAstral, PillarZone, ZoneAbyssLayer*) to a canonical gate tag.
+    /// Returns null for Pre-Boss reachable zones (Forest, Snow, Jungle, Underworld, etc.).
+    /// </summary>
+    public static string ClassifyGatedZoneTag(string zoneOrHelperName)
+    {
+        if (string.IsNullOrWhiteSpace(zoneOrHelperName)) return null;
+        string z = zoneOrHelperName.ToLowerInvariant();
+        if (z.StartsWith("get_")) z = z[4..];
+
+        // Ignore negative/exclusion helpers such as NoZoneAllowWater or NotInHallow
+        if (z.StartsWith("no") || z.Contains("notin")) return null;
+
+        if (z.Contains("hallow") || z.Contains("astral")) return "hardmode";
+        if (z.Contains("dungeon") || z.Contains("abyss")) return "skeletron";
+        if (z.Contains("lihzhard") || z.Contains("temple")) return "golem";
+        if (z.Contains("meteor")) return "evilboss";
+        if (z.Contains("tower") || z.Contains("pillar")) return "cultist";
+        if (z.Contains("corrupt")) return "corrupt";
+        if (z.Contains("crimson")) return "crimson";
+        return null;
+    }
+}

@@ -298,6 +298,7 @@ public static class WorldSourceScanner
                 ushort wall = ct.WallType;
                 if (wall < Main.wallHouse.Length && Main.wallHouse[wall]) continue;
                 if (IsProgressionLockedWall(wall, canDungeon, canTemple, hardMode)) continue;
+                if (IsChestInProgressionLockedStructure(ch.x, ch.y, hardMode, canDungeon, canTemple)) continue;
 
                 for (int s = 0; s < ch.item.Length; s++)
                 {
@@ -325,6 +326,57 @@ public static class WorldSourceScanner
 
         if (isMetalBar) WorldMetalBarItems.Add(itemType);
         else nonMetalBarItems.Add(itemType);
+    }
+
+    private static bool IsChestInProgressionLockedStructure(int cx, int cy, bool hardMode, bool canDungeon, bool canTemple)
+    {
+        // Inspect the chest's supporting floor tiles (standard 2x2 chest rests on cy + 2)
+        // and nearby enclosing shell tiles so unlocked chests inside modded Hardmode vaults
+        // (for example, structures built from 110%+ pickaxe blocks) do not leak early.
+        if (IsTileProgressionLockedBlock(cx, cy + 2, hardMode, canDungeon, canTemple) ||
+            IsTileProgressionLockedBlock(cx + 1, cy + 2, hardMode, canDungeon, canTemple))
+        {
+            return true;
+        }
+
+        // Also check a tight 4-direction ring around the chest for enclosed vault walls/ceilings.
+        int lockedSides = 0;
+        if (IsTileProgressionLockedBlock(cx - 2, cy, hardMode, canDungeon, canTemple)) lockedSides++;
+        if (IsTileProgressionLockedBlock(cx + 3, cy, hardMode, canDungeon, canTemple)) lockedSides++;
+        if (IsTileProgressionLockedBlock(cx, cy - 2, hardMode, canDungeon, canTemple)) lockedSides++;
+        if (IsTileProgressionLockedBlock(cx + 1, cy + 3, hardMode, canDungeon, canTemple)) lockedSides++;
+        return lockedSides >= 2;
+    }
+
+    private static bool IsTileProgressionLockedBlock(int x, int y, bool hardMode, bool canDungeon, bool canTemple)
+    {
+        if (x < 1 || x >= Main.maxTilesX - 1 || y < 1 || y >= Main.maxTilesY - 1) return false;
+        if (x >= Main.tile.Width || y >= Main.tile.Height) return false;
+
+        Tile t = Main.tile[x, y];
+        if (!t.HasTile) return false;
+
+        ushort type = t.TileType;
+        int reqPick = ProgressionGraph.GetTileRequiredPickPower(type);
+        if (!hardMode && (reqPick >= 100 || ProgressionGraph.IsHardmodeNaturalTile(type, reqPick)))
+            return true;
+        if (!canTemple && reqPick >= 200)
+            return true;
+        if (!canDungeon && type < Main.tileDungeon.Length && Main.tileDungeon[type])
+            return true;
+
+        if (type >= TileID.Count)
+        {
+            try
+            {
+                bool blockDamaged = false;
+                if (!TileLoader.CanKillTile(x, y, type, ref blockDamaged))
+                    return true;
+            }
+            catch { }
+        }
+
+        return false;
     }
 
     private static bool IsProgressionLockedWall(ushort wallType, bool canDungeon, bool canTemple, bool hardMode)

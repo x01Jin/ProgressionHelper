@@ -296,7 +296,21 @@ public static class ProgressionExporter
         if (pickUpgrades.Count > 0)
         {
             AppendItemSection(sb, "Available Pickaxe Upgrades", mp, pickUpgrades,
-                n => $"{n.DisplayName} ({n.ModName}, {n.PickPower}% pick) | {n.LiveReason}");
+                n => $"{n.DisplayName} ({n.ModName}, {n.PickPower}% pick) | {n.LiveReason}" +
+                     (n.LiveMaxSupply < ProgressionGraph.InfiniteSupply ? $" (supply: {n.LiveMaxSupply})" : ""));
+
+            // Append a short unlock provenance trace for the highest obtainable pickaxe so any
+            // unexpected crafting or world-gen unlock chain is immediately visible in exports.
+            var traceLines = new List<string>(10);
+            var traceVisited = new HashSet<int>();
+            AppendUnlockTrace(pickUpgrades[0], depth: 0, maxDepth: 5, traceVisited, traceLines);
+            if (traceLines.Count > 0)
+            {
+                sb.AppendLine($"#### Top Pickaxe Unlock Trace ({pickUpgrades[0].DisplayName})");
+                foreach (string line in traceLines)
+                    sb.AppendLine(line);
+                sb.AppendLine();
+            }
         }
 
         return new ExportReport
@@ -417,5 +431,66 @@ public static class ProgressionExporter
             return counts.OrderByDescending(kv => kv.Value).First().Key;
 
         return "All";
+    }
+
+    private static void AppendUnlockTrace(ItemNode node, int depth, int maxDepth, HashSet<int> visited, List<string> lines)
+    {
+        if (node == null || depth > maxDepth || !visited.Add(node.ItemType)) return;
+        string indent = new string(' ', depth * 2);
+        string supplyTag = node.LiveMaxSupply < ProgressionGraph.InfiniteSupply ? $" [supply: {node.LiveMaxSupply}]" : "";
+        lines.Add($"{indent}- {node.DisplayName} ({node.FullId}): {node.LiveReason}{supplyTag}");
+
+        if (depth >= maxDepth || string.IsNullOrEmpty(node.LiveReason)) return;
+
+        if (node.LiveReason.StartsWith("Craft (", StringComparison.OrdinalIgnoreCase))
+        {
+            RecipeSourceInfo chosen = null;
+            foreach (RecipeSourceInfo rec in node.Recipes)
+            {
+                if (rec.Ingredients.Count == 0) continue;
+                bool matches = rec.Ingredients.All(x =>
+                    ProgressionGraph.ItemsById.TryGetValue(x.ItemType, out ItemNode ing) && ing.IsLiveObtainable);
+                if (!matches) continue;
+
+                string expectedLabel = $"Craft ({string.Join(" + ", rec.Ingredients.Take(2).Select(x => Lang.GetItemNameValue(x.ItemType)))})";
+                if (expectedLabel.Equals(node.LiveReason, StringComparison.OrdinalIgnoreCase))
+                {
+                    chosen = rec;
+                    break;
+                }
+                if (chosen == null && rec.Ingredients.All(x => !visited.Contains(x.ItemType)))
+                    chosen = rec;
+            }
+            if (chosen != null)
+            {
+                foreach (var (ingType, _) in chosen.Ingredients.Take(3))
+                {
+                    if (ProgressionGraph.ItemsById.TryGetValue(ingType, out ItemNode ingNode))
+                        AppendUnlockTrace(ingNode, depth + 1, maxDepth, visited, lines);
+                }
+            }
+        }
+        else if (node.LiveReason.StartsWith("Shimmer:", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (int srcId in node.ShimmerFrom)
+            {
+                if (ProgressionGraph.ItemsById.TryGetValue(srcId, out ItemNode srcNode) && srcNode.IsLiveObtainable)
+                {
+                    AppendUnlockTrace(srcNode, depth + 1, maxDepth, visited, lines);
+                    break;
+                }
+            }
+        }
+        else if (node.LiveReason.StartsWith("Bag/Crate:", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (BagSourceInfo bag in node.FromBags)
+            {
+                if (ProgressionGraph.ItemsById.TryGetValue(bag.BagItemType, out ItemNode bagNode) && bagNode.IsLiveObtainable)
+                {
+                    AppendUnlockTrace(bagNode, depth + 1, maxDepth, visited, lines);
+                    break;
+                }
+            }
+        }
     }
 }

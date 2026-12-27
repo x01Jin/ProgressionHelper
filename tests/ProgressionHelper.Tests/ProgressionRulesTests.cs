@@ -1,0 +1,118 @@
+using ProgressionHelper.Core;
+using Xunit;
+
+namespace ProgressionHelper.Tests;
+
+public sealed class ProgressionRulesTests
+{
+    [Fact]
+    public void FiniteSupply_SparseHellstoneBars_CannotCraft20BarRecipes()
+    {
+        // Regression: 5 placed decorative Hellstone Bars or 7 chest bars must not unlock
+        // Molten Pickaxe (20 bars) or Volcano (20 bars).
+        Assert.Equal(0, ProgressionRules.ComputeRecipeCraftSupply(new[] { (5, 20) }, resultStack: 1));
+        Assert.Equal(0, ProgressionRules.ComputeRecipeCraftSupply(new[] { (7, 20) }, resultStack: 1));
+        Assert.Equal(1, ProgressionRules.ComputeRecipeCraftSupply(new[] { (20, 20) }, resultStack: 1));
+        Assert.Equal(2, ProgressionRules.ComputeRecipeCraftSupply(new[] { (45, 20) }, resultStack: 1));
+    }
+
+    [Fact]
+    public void FiniteSupply_RenewableIngredients_ProduceInfiniteSupply()
+    {
+        int inf = ProgressionRules.InfiniteSupply;
+        Assert.Equal(inf, ProgressionRules.ComputeRecipeCraftSupply(new[] { (inf, 3), (inf, 1) }, resultStack: 1));
+        Assert.Equal(4, ProgressionRules.ComputeRecipeCraftSupply(new[] { (inf, 3), (4, 1) }, resultStack: 1));
+        Assert.Equal(6, ProgressionRules.ComputeRecipeCraftSupply(new[] { (2, 1) }, resultStack: 3));
+    }
+
+    [Fact]
+    public void WorldTileSupply_MetalBarsAndSparseTilesStayFinite_AbundantOresAreInfinite()
+    {
+        int inf = ProgressionRules.InfiniteSupply;
+        Assert.Equal(5, ProgressionRules.ComputeWorldTileSupply(tileCount: 5, isMetalBarOnly: true, chestCount: 0, ownedNow: 0));
+        Assert.Equal(50, ProgressionRules.ComputeWorldTileSupply(tileCount: 50, isMetalBarOnly: true, chestCount: 0, ownedNow: 0));
+        Assert.Equal(12, ProgressionRules.ComputeWorldTileSupply(tileCount: 12, isMetalBarOnly: false, chestCount: 0, ownedNow: 0));
+        Assert.Equal(15, ProgressionRules.ComputeWorldTileSupply(tileCount: 10, isMetalBarOnly: false, chestCount: 3, ownedNow: 2));
+        Assert.Equal(inf, ProgressionRules.ComputeWorldTileSupply(tileCount: 20, isMetalBarOnly: false, chestCount: 0, ownedNow: 0));
+        Assert.Equal(inf, ProgressionRules.ComputeWorldTileSupply(tileCount: 250, isMetalBarOnly: false, chestCount: 0, ownedNow: 0));
+    }
+
+    [Fact]
+    public void CrateAndLockboxGating_NeverMisclassifiesObsidianMaterial()
+    {
+        // Regression: Obsidian itself must not be gated as an Obsidian Crate.
+        Assert.Equal(0f, ProgressionRules.EstimateCrateOrLockboxStage("Obsidian", isFishingCrate: false, isHmCrate: false));
+        Assert.Equal(0f, ProgressionRules.EstimateCrateOrLockboxStage("Obsidian Rose", isFishingCrate: false, isHmCrate: false));
+        Assert.Equal(3f, ProgressionRules.EstimateCrateOrLockboxStage("Obsidian Crate", isFishingCrate: true, isHmCrate: false));
+        Assert.Equal(5f, ProgressionRules.EstimateCrateOrLockboxStage("Obsidian Lock Box", isFishingCrate: false, isHmCrate: false));
+        Assert.Equal(5f, ProgressionRules.EstimateCrateOrLockboxStage("Golden Lock Box", isFishingCrate: false, isHmCrate: false));
+        Assert.Equal(5f, ProgressionRules.EstimateCrateOrLockboxStage("Dungeon Crate", isFishingCrate: true, isHmCrate: false));
+        Assert.Equal(7f, ProgressionRules.EstimateCrateOrLockboxStage("Hellstone Crate", isFishingCrate: true, isHmCrate: true));
+    }
+
+    [Fact]
+    public void OppositeEvilCrate_BlockedOnlyInPreHardmodeNonDrunkWorld()
+    {
+        Assert.True(ProgressionRules.IsOppositeEvilCrate("Corrupt Crate", isCrimsonWorld: true, hardMode: false, drunkWorld: false));
+        Assert.False(ProgressionRules.IsOppositeEvilCrate("Crimson Crate", isCrimsonWorld: true, hardMode: false, drunkWorld: false));
+        Assert.True(ProgressionRules.IsOppositeEvilCrate("Crimson Crate", isCrimsonWorld: false, hardMode: false, drunkWorld: false));
+        Assert.False(ProgressionRules.IsOppositeEvilCrate("Corrupt Crate", isCrimsonWorld: true, hardMode: false, drunkWorld: true));
+        Assert.False(ProgressionRules.IsOppositeEvilCrate("Corrupt Crate", isCrimsonWorld: true, hardMode: true, drunkWorld: false));
+    }
+
+    [Fact]
+    public void PreHardmodeChestGuard_BlocksVanillaHardmodeItemsButAllowsCustomModRarity()
+    {
+        const int vanillaRarityCount = 12;
+
+        // LightRed (4) and higher vanilla items inside modded Hardmode structures stay locked in Pre-HM.
+        Assert.True(ProgressionRules.IsPreHardmodeChestItemBlocked(rare: 4, vanillaRarityCount, requiresHardmodeTile: false, hardMode: false));
+        Assert.True(ProgressionRules.IsPreHardmodeChestItemBlocked(rare: 5, vanillaRarityCount, requiresHardmodeTile: false, hardMode: false));
+        Assert.False(ProgressionRules.IsPreHardmodeChestItemBlocked(rare: 4, vanillaRarityCount, requiresHardmodeTile: false, hardMode: true));
+
+        // Pre-Hardmode vanilla rarities (0..3) are allowed unless they place a Hardmode tile.
+        Assert.False(ProgressionRules.IsPreHardmodeChestItemBlocked(rare: 3, vanillaRarityCount, requiresHardmodeTile: false, hardMode: false));
+        Assert.True(ProgressionRules.IsPreHardmodeChestItemBlocked(rare: 2, vanillaRarityCount, requiresHardmodeTile: true, hardMode: false));
+
+        // Custom ModRarity IDs (>= 12) are never assumed Hardmode by rarity number alone.
+        Assert.False(ProgressionRules.IsPreHardmodeChestItemBlocked(rare: 14, vanillaRarityCount, requiresHardmodeTile: false, hardMode: false));
+        Assert.True(ProgressionRules.IsPreHardmodeChestItemBlocked(rare: 14, vanillaRarityCount, requiresHardmodeTile: true, hardMode: false));
+    }
+
+    [Theory]
+    [InlineData("Main", "hardMode", true, true)]
+    [InlineData("NPC", "downedBoss2", true, true)]
+    [InlineData("WorldFlagsSystem", "DownedMirage", true, true)]
+    [InlineData("NPC", "savedGoblin", true, true)]
+    [InlineData("CalamityWorld", "revenge", true, false)]
+    [InlineData("WorldSavingSystem", "EternityMode", true, false)]
+    [InlineData("Main", "dayTime", false, false)]
+    [InlineData("Main", "raining", false, false)]
+    public void ClassifyStaticFlag_DistinguishesCoreProgressionFromModesAndEnv(
+        string declaringType, string memberName, bool expectedAccepted, bool expectedCore)
+    {
+        ProgressionRules.ClassifyStaticFlag(declaringType, memberName, out bool accepted, out bool isCore);
+        Assert.Equal(expectedAccepted, accepted);
+        Assert.Equal(expectedCore, isCore);
+    }
+
+    [Theory]
+    [InlineData("get_ZoneHallow", "hardmode")]
+    [InlineData("InAstral", "hardmode")]
+    [InlineData("get_ZoneDungeon", "skeletron")]
+    [InlineData("get_ZoneAbyssLayer3", "skeletron")]
+    [InlineData("get_ZoneLihzhardTemple", "golem")]
+    [InlineData("get_ZoneMeteor", "evilboss")]
+    [InlineData("PillarZone", "cultist")]
+    [InlineData("get_ZoneTowerSolar", "cultist")]
+    [InlineData("get_ZoneCorrupt", "corrupt")]
+    [InlineData("get_ZoneCrimson", "crimson")]
+    [InlineData("NoZoneAllowWater", null)]
+    [InlineData("NotInHallow", null)]
+    [InlineData("get_ZoneJungle", null)]
+    [InlineData("get_ZoneUnderworld", null)]
+    public void ClassifyGatedZoneTag_MapsProgressionZonesAndIgnoresNegatives(string name, string expected)
+    {
+        Assert.Equal(expected, ProgressionRules.ClassifyGatedZoneTag(name));
+    }
+}

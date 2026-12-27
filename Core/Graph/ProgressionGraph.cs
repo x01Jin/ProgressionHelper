@@ -125,9 +125,9 @@ public static partial class ProgressionGraph
         return mt != null ? mt.Name : $"Station #{tileType}";
     }
 
-    public const int InfiniteSupply = 999999;
+    public const int InfiniteSupply = ProgressionRules.InfiniteSupply;
 
-    public static bool IsCustomModRarity(int rare) => rare >= ItemRarityID.Count;
+    public static bool IsCustomModRarity(int rare) => ProgressionRules.IsCustomModRarity(rare, ItemRarityID.Count);
 
     public static void Build(Mod mod)
     {
@@ -911,18 +911,7 @@ public static partial class ProgressionGraph
     }
 
     private static float EstimateCrateOrLockboxStage(string itemName, bool isFishingCrate, bool isHmCrate)
-    {
-        if (isHmCrate) return 7f;
-        if (string.IsNullOrWhiteSpace(itemName)) return 0f;
-        string s = itemName.ToLowerInvariant();
-        bool isLockbox = s.Contains("lock box") || s.Contains("lockbox");
-        if (!isFishingCrate && !isLockbox) return 0f;
-        if (s.Contains("dungeon") || s.Contains("stockade") || isLockbox)
-            return 5f; // Skeletron (Golden Lock Box & Obsidian Lock Box both require Shadow/Golden Dungeon keys)
-        if (s.Contains("obsidian") || s.Contains("hellstone"))
-            return 3f; // Evil Boss / Underworld fishing crates
-        return 0f;
-    }
+        => ProgressionRules.EstimateCrateOrLockboxStage(itemName, isFishingCrate, isHmCrate);
 
 
     private static void LinkBossBagContentsToBossStages()

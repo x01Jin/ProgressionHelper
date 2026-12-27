@@ -161,8 +161,11 @@ public sealed partial class PlannerUIState
             if (!string.IsNullOrWhiteSpace(node.LiveReason))
             {
                 string prefix = node.IsLiveObtainable ? "Unlocked via: " : "Locked: ";
+                string supplySuffix = node.IsLiveObtainable && node.LiveMaxSupply < ProgressionGraph.InfiniteSupply
+                    ? $" (finite supply: {node.LiveMaxSupply})"
+                    : "";
                 Color col = node.IsLiveObtainable ? pal.Owned : pal.Missing;
-                y += DrawWrappedText(sb, prefix + node.LiveReason, new Vector2(detailRect.X + 4, y), detailRect.Width - 8, col, 0.72f, 2) + 4;
+                y += DrawWrappedText(sb, prefix + node.LiveReason + supplySuffix, new Vector2(detailRect.X + 4, y), detailRect.Width - 8, col, 0.72f, 2) + 4;
             }
 
             // Item Tooltip Preview

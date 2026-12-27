@@ -8,6 +8,7 @@ using Terraria;
 using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.ModLoader;
+using static ProgressionHelper.Core.IlCfgEngine;
 
 namespace ProgressionHelper.Core;
 
@@ -116,8 +117,7 @@ public static partial class NpcSpawnAnalyzer
         list.Add(entry);
     }
 
-    // ModItem.CanUseItem progression gate analysis (catches items obtainable early
-    // that refuse to activate until a boss or Hardmode flag is set).
+    // ModItem.CanUseItem progression gate analysis via IlCfgEngine.
     private static int AnalyzeAllModItemCanUseItem()
     {
         int gated = 0;
@@ -127,9 +127,9 @@ public static partial class NpcSpawnAnalyzer
             if (mi == null) continue;
             try
             {
-                MethodInfo canUse = FindCanUseItemOverride(mi.GetType());
+                MethodInfo canUse = FindMethodInHierarchy(mi.GetType(), typeof(ModItem), "CanUseItem", new[] { typeof(Player) });
                 if (canUse == null) continue;
-                SpawnGateInfo info = AnalyzeBoolReturnGate(canUse);
+                SpawnGateInfo info = AnalyzeBoolMethodWithCfg(canUse);
                 if (info != null && info.RequiredClauses.Count > 0)
                 {
                     ItemUseGates[itemType] = info;
@@ -141,146 +141,63 @@ public static partial class NpcSpawnAnalyzer
         return gated;
     }
 
-    private static MethodInfo FindCanUseItemOverride(Type t)
+    /// <summary>
+    /// Shared CFG reachability analyzer for bool-returning progression methods
+    /// (ModItem.CanUseItem, ModBiome.IsBiomeActive, and 1-hop same-mod helper methods).
+    /// Because CFG BFS explores both sides of unknown branches (such as Player.altFunctionUse),
+    /// right-click-only guards never falsely lock a weapon's primary attack, while leading
+    /// unconditional progression guards still apply.
+    /// </summary>
+    private static SpawnGateInfo AnalyzeBoolMethodWithCfg(MethodInfo mi)
     {
-        while (t != null && t != typeof(ModItem) && t != typeof(object))
-        {
-            MethodInfo mi = t.GetMethod(
-                "CanUseItem",
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly,
-                null,
-                new[] { typeof(Player) },
-                null);
-            if (mi != null) return mi;
-            t = t.BaseType;
-        }
-        return null;
-    }
+        byte[] il = mi?.GetMethodBody()?.GetILAsByteArray();
+        if (il == null || il.Length < 4) return null;
 
-    private static SpawnGateInfo AnalyzeBoolReturnGate(MethodInfo mi)
-    {
-        byte[] il = mi.GetMethodBody()?.GetILAsByteArray();
-        if (il == null || il.Length < 6) return null;
-
-        List<Instruction> insns = DecodeInstructions(il);
-        if (insns.Count < 3) return null;
-
-        var offsetToIndex = new Dictionary<int, int>(insns.Count);
-        for (int i = 0; i < insns.Count; i++)
-            offsetToIndex[insns[i].Offset] = i;
+        List<IlInstruction> insns = DecodeInstructions(il);
+        if (insns.Count < 2) return null;
 
         Module module = mi.Module;
         Type[] typeArgs = mi.DeclaringType?.IsGenericType == true ? mi.DeclaringType.GetGenericArguments() : Type.EmptyTypes;
         Type[] methodArgs = mi.IsGenericMethod ? mi.GetGenericArguments() : Type.EmptyTypes;
 
-        // Only inspect leading guard clauses before any side-effecting call or altFunctionUse branch,
-        // so right-click-only progression guards do not wrongly lock primary-attack items.
+        Dictionary<int, int> offsetToIdx = BuildOffsetMap(insns);
+        Dictionary<int, List<int>> nonFalseEmits = BuildNonFalseBoolReturnEmits(insns, offsetToIdx);
+        if (nonFalseEmits.Count == 0) return null;
+
+        List<CfgFlagSpec> flagSpecs = DiscoverMethodFlagSpecs(
+            insns, module, typeArgs, methodArgs,
+            includeZoneGetters: true,
+            includeHelpers: false,
+            ownerAssembly: mi.DeclaringType?.Assembly);
+        if (flagSpecs.Count == 0) return null;
+
+        Dictionary<int, int> localToFlagToken = DiscoverFlagCachedLocals(insns, flagSpecs);
+        HashSet<int> baseline = RunFlagGatedCfgBfs(insns, offsetToIdx, nonFalseEmits, null, localToFlagToken, null, null);
+        if (baseline.Count == 0) return null;
+
         var info = new SpawnGateInfo();
-        var pendingOr = new List<(FlagRef Flag, int TargetOffset, bool IsKnown)>();
-
-        for (int i = 0; i < insns.Count; i++)
+        foreach (CfgFlagSpec spec in flagSpecs)
         {
-            Instruction cur = insns[i];
-            if (pendingOr.Count > 0)
-                pendingOr.RemoveAll(p => p.TargetOffset < cur.Offset);
+            if (!spec.IsProgressionCore) continue;
+            HashSet<int> withoutFlag = RunFlagGatedCfgBfs(
+                insns, offsetToIdx, nonFalseEmits,
+                spec.Tokens.Count > 0 ? spec.Tokens : null,
+                localToFlagToken,
+                inlineFlagTokenByIdx: null,
+                spec.ArrayAccesses.Count > 0 ? spec.ArrayAccesses : null);
 
-            // Stop scanning if the method branches on Player.altFunctionUse (right-click mode only)
-            if (cur.Op == OpCodes.Ldfld)
-            {
-                try
-                {
-                    FieldInfo fi = module.ResolveField(cur.IntOperand, typeArgs, methodArgs);
-                    if (fi != null && fi.Name == "altFunctionUse")
-                        break;
-                }
-                catch { }
-            }
-
-            bool isBrFalse = cur.Op == OpCodes.Brfalse || cur.Op == OpCodes.Brfalse_S;
-            bool isBrTrue = cur.Op == OpCodes.Brtrue || cur.Op == OpCodes.Brtrue_S;
-            if (!isBrFalse && !isBrTrue) continue;
-
-            int branchTarget = cur.NextOffset + cur.IntOperand;
-            FlagRef flag = i > 0 ? TryResolveFlagProducerAt(insns, i - 1, module, typeArgs, methodArgs) : null;
-
-            if (isBrFalse)
-            {
-                if (IsFalseReturnAt(insns, offsetToIndex, branchTarget))
-                {
-                    var matchingOr = pendingOr.Where(p => p.TargetOffset == cur.NextOffset).ToList();
-                    pendingOr.RemoveAll(p => p.TargetOffset == cur.NextOffset);
-
-                    if (flag != null && matchingOr.All(m => m.IsKnown))
-                    {
-                        var clauseFlags = new List<FlagRef>();
-                        foreach (var m in matchingOr) clauseFlags.Add(m.Flag);
-                        clauseFlags.Add(flag);
-
-                        if (clauseFlags.Any(f => f.IsProgressionCore))
-                            AddClause(info, clauseFlags);
-                    }
-                }
-            }
-            else
-            {
-                if (IsFalseReturnAt(insns, offsetToIndex, cur.NextOffset))
-                {
-                    var matchingOr = pendingOr.Where(p => p.TargetOffset == branchTarget).ToList();
-                    pendingOr.RemoveAll(p => p.TargetOffset == branchTarget);
-
-                    if (flag != null && matchingOr.All(m => m.IsKnown))
-                    {
-                        var clauseFlags = new List<FlagRef>();
-                        foreach (var m in matchingOr) clauseFlags.Add(m.Flag);
-                        clauseFlags.Add(flag);
-
-                        if (clauseFlags.Any(f => f.IsProgressionCore))
-                            AddClause(info, clauseFlags);
-                    }
-                }
-                else if (branchTarget > cur.NextOffset)
-                {
-                    pendingOr.Add((flag, branchTarget, flag != null));
-                }
-            }
+            if (withoutFlag.Count == 0)
+                AddSingleClause(info, spec.Label, spec.Evaluate, spec.EstProg);
         }
 
         return info.RequiredClauses.Count > 0 ? info : null;
-    }
-
-    private static bool IsFalseReturnAt(List<Instruction> insns, Dictionary<int, int> offsetToIndex, int offset)
-    {
-        if (!offsetToIndex.TryGetValue(offset, out int idx)) return false;
-        Instruction cur = insns[idx];
-        if (cur.Op != OpCodes.Ldc_I4_0) return false;
-        if (idx + 1 >= insns.Count) return false;
-        OpCode next = insns[idx + 1].Op;
-        if (next == OpCodes.Ret) return true;
-
-        if (next == OpCodes.Stloc || next == OpCodes.Stloc_S ||
-            next == OpCodes.Stloc_0 || next == OpCodes.Stloc_1 || next == OpCodes.Stloc_2 || next == OpCodes.Stloc_3)
-        {
-            if (idx + 2 < insns.Count && (insns[idx + 2].Op == OpCodes.Br || insns[idx + 2].Op == OpCodes.Br_S))
-                return true;
-        }
-        return false;
-    }
-
-    // Shared CFG reachability engine for item-producing methods. Supports static bool
-    // fields, static bool getters, static bool[] arrays, and Player/ModPlayer Zone getters.
-    private sealed class CfgFlagSpec
-    {
-        public HashSet<int> Tokens { get; } = new();
-        public string Label { get; init; } = "";
-        public float EstProg { get; init; }
-        public Func<bool> Evaluate { get; init; }
     }
 
     private static List<DynamicSourceEntry> AnalyzeItemProducingMethod(
         MethodInfo method,
         DynamicSourceKind kind,
         string sourceLabel,
-        Func<List<Instruction>, Dictionary<int, int>, Module, Type[], Type[], Dictionary<int, List<int>>> extractItemEmitMap,
+        Func<List<IlInstruction>, Dictionary<int, int>, Module, Type[], Type[], Dictionary<int, List<int>>> extractItemEmitMap,
         bool includeZoneGetters,
         bool testAnyEarlyBossGroup)
     {
@@ -290,13 +207,10 @@ public static partial class NpcSpawnAnalyzer
         byte[] il = method.GetMethodBody()?.GetILAsByteArray();
         if (il == null || il.Length < 12) return results;
 
-        List<Instruction> insns = DecodeInstructions(il);
+        List<IlInstruction> insns = DecodeInstructions(il);
         if (insns.Count == 0) return results;
 
-        var offsetToIdx = new Dictionary<int, int>(insns.Count);
-        for (int i = 0; i < insns.Count; i++)
-            offsetToIdx[insns[i].Offset] = i;
-
+        Dictionary<int, int> offsetToIdx = BuildOffsetMap(insns);
         Module module = method.Module;
         Type[] typeArgs = method.DeclaringType?.IsGenericType == true ? method.DeclaringType.GetGenericArguments() : Type.EmptyTypes;
         Type[] methodArgs = method.IsGenericMethod ? method.GetGenericArguments() : Type.EmptyTypes;
@@ -304,17 +218,16 @@ public static partial class NpcSpawnAnalyzer
         Dictionary<int, List<int>> itemsAtIdx = extractItemEmitMap(insns, offsetToIdx, module, typeArgs, methodArgs);
         if (itemsAtIdx.Count == 0) return results;
 
-        // Discover every progression flag & gated biome getter actually referenced in this method's IL
-        List<CfgFlagSpec> flagSpecs = DiscoverMethodFlagSpecs(insns, module, typeArgs, methodArgs, includeZoneGetters);
+        List<CfgFlagSpec> flagSpecs = DiscoverMethodFlagSpecs(
+            insns, module, typeArgs, methodArgs,
+            includeZoneGetters,
+            includeHelpers: method.DeclaringType?.Assembly != typeof(Main).Assembly,
+            ownerAssembly: method.DeclaringType?.Assembly);
 
-        // Map local variable slots that unambiguously cache a discovered flag (e.g. `bool corrupt = player.ZoneCorrupt;`)
         Dictionary<int, int> localToFlagToken = DiscoverFlagCachedLocals(insns, flagSpecs);
-
-        // Also detect inline conditional-add calls: `list.AddWithCondition(ItemType<T>(), flag)`
         Dictionary<int, int> inlineFlagTokenByIdx = DiscoverInlineFlagGuards(insns, flagSpecs);
 
-        // Baseline BFS with all flags enabled
-        HashSet<int> allItems = RunFlagGatedCfgBfs(insns, offsetToIdx, itemsAtIdx, disabledTokens: null, localToFlagToken, inlineFlagTokenByIdx);
+        HashSet<int> allItems = RunFlagGatedCfgBfs(insns, offsetToIdx, itemsAtIdx, null, localToFlagToken, inlineFlagTokenByIdx, null);
         if (allItems.Count == 0) return results;
 
         var entryByItem = new Dictionary<int, DynamicSourceEntry>(allItems.Count);
@@ -329,10 +242,15 @@ public static partial class NpcSpawnAnalyzer
             };
         }
 
-        // Disable each discovered flag one by one to find items gated by that flag.
         foreach (CfgFlagSpec spec in flagSpecs)
         {
-            HashSet<int> withoutFlag = RunFlagGatedCfgBfs(insns, offsetToIdx, itemsAtIdx, spec.Tokens, localToFlagToken, inlineFlagTokenByIdx);
+            HashSet<int> withoutFlag = RunFlagGatedCfgBfs(
+                insns, offsetToIdx, itemsAtIdx,
+                spec.Tokens.Count > 0 ? spec.Tokens : null,
+                localToFlagToken,
+                inlineFlagTokenByIdx,
+                spec.ArrayAccesses.Count > 0 ? spec.ArrayAccesses : null);
+
             foreach (var (itemId, entry) in entryByItem)
             {
                 if (withoutFlag.Contains(itemId)) continue;
@@ -346,7 +264,6 @@ public static partial class NpcSpawnAnalyzer
             }
         }
 
-        // Optional OR-group test (e.g. Travelling Merchant items unlocked after any early boss: EoC || Evil || Skeletron || Queen Bee || HM)
         if (testAnyEarlyBossGroup)
         {
             var earlyTokens = new HashSet<int>();
@@ -361,7 +278,7 @@ public static partial class NpcSpawnAnalyzer
             }
             if (earlyTokens.Count >= 2)
             {
-                HashSet<int> withoutAnyEarly = RunFlagGatedCfgBfs(insns, offsetToIdx, itemsAtIdx, earlyTokens, localToFlagToken, inlineFlagTokenByIdx);
+                HashSet<int> withoutAnyEarly = RunFlagGatedCfgBfs(insns, offsetToIdx, itemsAtIdx, earlyTokens, localToFlagToken, inlineFlagTokenByIdx, null);
                 foreach (var (itemId, entry) in entryByItem)
                 {
                     if (withoutAnyEarly.Contains(itemId) || entry.RequiredClauses.Count > 0) continue;
@@ -383,47 +300,101 @@ public static partial class NpcSpawnAnalyzer
     }
 
     private static List<CfgFlagSpec> DiscoverMethodFlagSpecs(
-        List<Instruction> insns,
+        List<IlInstruction> insns,
         Module module,
         Type[] typeArgs,
         Type[] methodArgs,
-        bool includeZoneGetters)
+        bool includeZoneGetters,
+        bool includeHelpers,
+        Assembly ownerAssembly)
     {
         var byLabel = new Dictionary<string, CfgFlagSpec>(StringComparer.OrdinalIgnoreCase);
 
-        void AddSpec(int token, string label, float estProg, Func<bool> eval)
+        void AddSpec(int token, string label, float estProg, Func<bool> eval, bool isCore)
         {
             if (token == 0 || eval == null) return;
             if (!byLabel.TryGetValue(label, out CfgFlagSpec spec))
             {
-                spec = new CfgFlagSpec { Label = label, EstProg = estProg, Evaluate = eval };
+                spec = new CfgFlagSpec { Label = label, EstProg = estProg, Evaluate = eval, IsProgressionCore = isCore };
                 byLabel[label] = spec;
             }
             spec.Tokens.Add(token);
+        }
+
+        void AddArraySpec(int arrToken, int idx, string label, float estProg, Func<bool> eval)
+        {
+            if (arrToken == 0 || eval == null) return;
+            if (!byLabel.TryGetValue(label, out CfgFlagSpec spec))
+            {
+                spec = new CfgFlagSpec { Label = label, EstProg = estProg, Evaluate = eval, IsProgressionCore = true };
+                byLabel[label] = spec;
+            }
+            spec.ArrayAccesses.Add((arrToken, idx));
         }
 
         void TryAddZoneFlag(int token, string zoneName)
         {
             FlagRef zFlag = TryBuildZoneFlagRef(zoneName);
             if (zFlag != null)
-                AddSpec(token, zFlag.Label, EstimateFlagProgression(zFlag.Label), zFlag.Evaluate);
+                AddSpec(token, zFlag.Label, EstimateFlagProgression(zFlag.Label), zFlag.Evaluate, zFlag.IsProgressionCore);
         }
 
-        foreach (Instruction ins in insns)
+        for (int i = 0; i < insns.Count; i++)
         {
+            IlInstruction ins = insns[i];
+
+            // Static bool[] array element access: `ldsfld/call static bool[]; ldc.i4 <idx>; ldelem.u1/i1`
+            // (e.g. Fargo's Souls `WorldSavingSystem.DownedBoss[(int)boss]`).
+            if ((ins.Op == OpCodes.Ldsfld || ins.Op == OpCodes.Call) &&
+                i + 2 < insns.Count &&
+                TryGetConstInt(insns[i + 1], out int elemIdx) && elemIdx >= 0 &&
+                (insns[i + 2].Op == OpCodes.Ldelem_U1 || insns[i + 2].Op == OpCodes.Ldelem_I1))
+            {
+                try
+                {
+                    if (ins.Op == OpCodes.Ldsfld)
+                    {
+                        FieldInfo fi = module.ResolveField(ins.IntOperand, typeArgs, methodArgs);
+                        if (fi != null && fi.IsStatic && fi.FieldType == typeof(bool[]) &&
+                            fi.Name.Contains("downed", StringComparison.OrdinalIgnoreCase))
+                        {
+                            int capturedIdx = elemIdx;
+                            string lbl = $"{fi.DeclaringType?.Name}.{fi.Name}[{capturedIdx}]";
+                            AddArraySpec(ins.IntOperand, capturedIdx, lbl, 0f,
+                                () => fi.GetValue(null) is bool[] arr && capturedIdx < arr.Length && arr[capturedIdx]);
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        MethodBase mb = module.ResolveMethod(ins.IntOperand, typeArgs, methodArgs);
+                        if (mb is MethodInfo mi && mi.IsStatic && mi.ReturnType == typeof(bool[]) && mi.GetParameters().Length == 0 &&
+                            mi.Name.Contains("downed", StringComparison.OrdinalIgnoreCase))
+                        {
+                            int capturedIdx = elemIdx;
+                            string lbl = $"{mi.DeclaringType?.Name}.{mi.Name}[{capturedIdx}]";
+                            AddArraySpec(ins.IntOperand, capturedIdx, lbl, 0f,
+                                () => mi.Invoke(null, null) is bool[] arr && capturedIdx < arr.Length && arr[capturedIdx]);
+                            continue;
+                        }
+                    }
+                }
+                catch { }
+            }
+
             if (ins.Op == OpCodes.Ldsfld)
             {
                 try
                 {
                     FieldInfo fi = module.ResolveField(ins.IntOperand, typeArgs, methodArgs);
                     if (fi == null || !fi.IsStatic || fi.FieldType != typeof(bool)) continue;
-                    ClassifyStaticFlag(fi.DeclaringType?.Name, fi.Name, out bool accepted, out bool isCore);
-                    bool isWorldSeedOrMode = !accepted && IsWorldSeedOrModeFlag(fi.DeclaringType?.Name, fi.Name);
+                    ProgressionRules.ClassifyStaticFlag(fi.DeclaringType?.Name, fi.Name, out bool accepted, out bool isCore);
+                    bool isWorldSeedOrMode = !accepted && ProgressionRules.IsWorldSeedOrModeFlag(fi.Name);
                     if (!accepted && !isWorldSeedOrMode) continue;
 
                     string lbl = $"{fi.DeclaringType?.Name}.{fi.Name}";
                     float est = isCore ? EstimateFlagProgression(lbl) : 0f;
-                    AddSpec(ins.IntOperand, lbl, est, () => (bool)fi.GetValue(null));
+                    AddSpec(ins.IntOperand, lbl, est, () => (bool)fi.GetValue(null), isCore);
                 }
                 catch { }
             }
@@ -447,19 +418,57 @@ public static partial class NpcSpawnAnalyzer
                     MethodBase mb = module.ResolveMethod(ins.IntOperand, typeArgs, methodArgs);
                     if (mb is not MethodInfo mi || mi.ReturnType != typeof(bool)) continue;
 
+                    // Generic `Player.InModBiome<TBiome>()` -> inherit any progression gates extracted from TBiome.IsBiomeActive.
+                    if (includeZoneGetters && mi.Name == "InModBiome" && mi.IsGenericMethod)
+                    {
+                        Type biomeType = mi.GetGenericArguments().FirstOrDefault();
+                        if (biomeType != null)
+                        {
+                            if (ModBiomeGates.TryGetValue(biomeType, out SpawnGateInfo bg) && bg.RequiredClauses.Count > 0)
+                            {
+                                AddSpec(ins.IntOperand, $"Biome.{biomeType.Name}", bg.MinEstimatedProgression,
+                                    () => EvaluateClauses(bg.RequiredClauses), isCore: true);
+                            }
+                            else
+                            {
+                                TryAddZoneFlag(ins.IntOperand, biomeType.Name);
+                            }
+                        }
+                        continue;
+                    }
+
                     if (mi.IsStatic && mi.GetParameters().Length == 0)
                     {
-                        ClassifyStaticFlag(mi.DeclaringType?.Name, mi.Name, out bool accepted, out bool isCore);
-                        bool isWorldSeedOrMode = !accepted && IsWorldSeedOrModeFlag(mi.DeclaringType?.Name, mi.Name);
-                        if (!accepted && !isWorldSeedOrMode) continue;
-                        string lbl = $"{mi.DeclaringType?.Name}.{mi.Name}";
-                        float est = isCore ? EstimateFlagProgression(lbl) : 0f;
-                        AddSpec(ins.IntOperand, lbl, est, () => (bool)mi.Invoke(null, null));
+                        ProgressionRules.ClassifyStaticFlag(mi.DeclaringType?.Name, mi.Name, out bool accepted, out bool isCore);
+                        bool isWorldSeedOrMode = !accepted && ProgressionRules.IsWorldSeedOrModeFlag(mi.Name);
+                        if (accepted || isWorldSeedOrMode)
+                        {
+                            string lbl = $"{mi.DeclaringType?.Name}.{mi.Name}";
+                            float est = isCore ? EstimateFlagProgression(lbl) : 0f;
+                            AddSpec(ins.IntOperand, lbl, est, () => (bool)mi.Invoke(null, null), isCore);
+                            continue;
+                        }
                     }
-                    else if (includeZoneGetters && !mi.IsStatic && mi.GetParameters().Length == 0 &&
-                             mi.Name.StartsWith("get_Zone", StringComparison.Ordinal))
+
+                    // Zone/biome getters and helpers (e.g. Player.get_ZoneHallow, CalamityPlayer.get_ZoneAbyssLayer3,
+                    // CalamityUtils.InAstral, CalamityUtils.PillarZone).
+                    if (includeZoneGetters)
                     {
-                        TryAddZoneFlag(ins.IntOperand, mi.Name[4..]);
+                        FlagRef zFlag = TryBuildZoneFlagRef(mi.Name);
+                        if (zFlag != null)
+                        {
+                            AddSpec(ins.IntOperand, zFlag.Label, EstimateFlagProgression(zFlag.Label), zFlag.Evaluate, zFlag.IsProgressionCore);
+                            continue;
+                        }
+                    }
+
+                    // 1-hop same-mod helper method resolution (catches mod-specific helper methods that wrap
+                    // Main.hardMode / downed* / ZoneHallow checks without requiring hardcoded method names).
+                    if (includeHelpers && ownerAssembly != null && mi.DeclaringType?.Assembly == ownerAssembly)
+                    {
+                        List<CfgFlagSpec> helperGates = ResolveHelperMethodGates(mi);
+                        foreach (CfgFlagSpec hg in helperGates)
+                            AddSpec(ins.IntOperand, hg.Label, hg.EstProg, hg.Evaluate, hg.IsProgressionCore);
                     }
                 }
                 catch { }
@@ -469,237 +478,45 @@ public static partial class NpcSpawnAnalyzer
         return byLabel.Values.ToList();
     }
 
-    private static bool IsWorldSeedOrModeFlag(string declaringType, string memberName)
+    private static List<CfgFlagSpec> ResolveHelperMethodGates(MethodInfo helper)
     {
-        if (string.IsNullOrWhiteSpace(memberName)) return false;
-        string m = memberName.ToLowerInvariant();
-        if (m.StartsWith("get_")) m = m[4..];
-        return m is "remixworld" or "drunkworld" or "notthebeesworld" or "getgoodworld"
-            or "tenthanniversaryworld" or "dontstarveworld" or "notrapsworld" or "zenithworld"
-            or "crimson" or "xmas" or "halloween";
-    }
+        if (helper == null) return new List<CfgFlagSpec>();
+        if (HelperFlagCache.TryGetValue(helper, out List<CfgFlagSpec> cached))
+            return cached;
 
-    private static bool TryGetStlocIndex(Instruction ins, out int localIdx)
-    {
-        if (ins.Op == OpCodes.Stloc_0) { localIdx = 0; return true; }
-        if (ins.Op == OpCodes.Stloc_1) { localIdx = 1; return true; }
-        if (ins.Op == OpCodes.Stloc_2) { localIdx = 2; return true; }
-        if (ins.Op == OpCodes.Stloc_3) { localIdx = 3; return true; }
-        if (ins.Op == OpCodes.Stloc_S || ins.Op == OpCodes.Stloc) { localIdx = ins.IntOperand; return true; }
-        localIdx = -1;
-        return false;
-    }
+        // Pre-seed empty list to guard against recursive helpers.
+        var empty = new List<CfgFlagSpec>();
+        HelperFlagCache[helper] = empty;
 
-    private static bool TryGetLdlocIndex(Instruction ins, out int localIdx)
-    {
-        if (ins.Op == OpCodes.Ldloc_0) { localIdx = 0; return true; }
-        if (ins.Op == OpCodes.Ldloc_1) { localIdx = 1; return true; }
-        if (ins.Op == OpCodes.Ldloc_2) { localIdx = 2; return true; }
-        if (ins.Op == OpCodes.Ldloc_3) { localIdx = 3; return true; }
-        if (ins.Op == OpCodes.Ldloc_S || ins.Op == OpCodes.Ldloc) { localIdx = ins.IntOperand; return true; }
-        localIdx = -1;
-        return false;
-    }
-
-    private static Dictionary<int, int> DiscoverFlagCachedLocals(List<Instruction> insns, List<CfgFlagSpec> flagSpecs)
-    {
-        var allFlagTokens = new HashSet<int>();
-        foreach (CfgFlagSpec s in flagSpecs)
-            foreach (int tk in s.Tokens) allFlagTokens.Add(tk);
-
-        // Track locals initialized from a discovered flag whose only other writes (if any) are false (ldc.i4.0).
-        // Whenever the source flag is false, those locals are always false throughout the method
-        // (for example, FishingCheck_RollItemDrop caches ZoneCorrupt/ZoneCrimson in locals and clears them with ldc.i4.0).
-        var nonZeroNonFlagWrite = new HashSet<int>();
-        var flagWriteCount = new Dictionary<int, int>();
-        var candidate = new Dictionary<int, int>();
-        for (int i = 0; i < insns.Count; i++)
+        try
         {
-            if (!TryGetStlocIndex(insns[i], out int locIdx)) continue;
+            byte[] il = helper.GetMethodBody()?.GetILAsByteArray();
+            if (il == null || il.Length < 4 || il.Length > 256)
+                return empty;
 
-            if (i > 0 &&
-                (insns[i - 1].Op == OpCodes.Ldsfld || insns[i - 1].Op == OpCodes.Ldfld ||
-                 insns[i - 1].Op == OpCodes.Call || insns[i - 1].Op == OpCodes.Callvirt) &&
-                allFlagTokens.Contains(insns[i - 1].IntOperand))
+            SpawnGateInfo info = AnalyzeBoolMethodWithCfg(helper);
+            if (info == null || info.RequiredClauses.Count == 0)
+                return empty;
+
+            var list = new List<CfgFlagSpec>(info.RequiredClauses.Count);
+            for (int i = 0; i < info.RequiredClauses.Count && i < info.GateLabels.Count; i++)
             {
-                flagWriteCount.TryGetValue(locIdx, out int fCnt);
-                flagWriteCount[locIdx] = fCnt + 1;
-                candidate[locIdx] = insns[i - 1].IntOperand;
-            }
-            else if (i > 0 && insns[i - 1].Op == OpCodes.Ldc_I4_0)
-            {
-                // Clearing a flag local to false preserves the "flag == false => local == false" invariant
-            }
-            else
-            {
-                nonZeroNonFlagWrite.Add(locIdx);
-            }
-        }
-
-        var result = new Dictionary<int, int>();
-        foreach (var (locIdx, flagTok) in candidate)
-            if (!nonZeroNonFlagWrite.Contains(locIdx) && flagWriteCount.TryGetValue(locIdx, out int fCnt) && fCnt == 1)
-                result[locIdx] = flagTok;
-        return result;
-    }
-
-    private static Dictionary<int, int> DiscoverInlineFlagGuards(List<Instruction> insns, List<CfgFlagSpec> flagSpecs)
-    {
-        var allFlagTokens = new HashSet<int>();
-        foreach (CfgFlagSpec s in flagSpecs)
-            foreach (int tk in s.Tokens) allFlagTokens.Add(tk);
-
-        var result = new Dictionary<int, int>();
-        for (int i = 0; i + 2 < insns.Count; i++)
-        {
-            // Pattern: <itemProducer>; <flagProducer>; call AddWithCondition(...)
-            if ((insns[i + 1].Op == OpCodes.Ldsfld || insns[i + 1].Op == OpCodes.Call || insns[i + 1].Op == OpCodes.Callvirt) &&
-                allFlagTokens.Contains(insns[i + 1].IntOperand) &&
-                (insns[i + 2].Op == OpCodes.Call || insns[i + 2].Op == OpCodes.Callvirt))
-            {
-                result[i] = insns[i + 1].IntOperand;
-            }
-        }
-        return result;
-    }
-
-    private static int FollowSingleUnconditionalBr(List<Instruction> insns, Dictionary<int, int> offsetToIdx, int idx)
-    {
-        if (idx >= 0 && idx < insns.Count && (insns[idx].Op == OpCodes.Br || insns[idx].Op == OpCodes.Br_S))
-        {
-            int target = ResolveTargetIdx(offsetToIdx, insns[idx].NextOffset + insns[idx].IntOperand, insns.Count);
-            if (target >= 0) return target;
-        }
-        return idx;
-    }
-
-    private static HashSet<int> RunFlagGatedCfgBfs(
-        List<Instruction> insns,
-        Dictionary<int, int> offsetToIdx,
-        Dictionary<int, List<int>> emitsAtIdx,
-        HashSet<int> disabledTokens,
-        Dictionary<int, int> localToFlagToken,
-        Dictionary<int, int> inlineFlagTokenByIdx)
-    {
-        var visited = new bool[insns.Count];
-        var queue = new Queue<int>(1024);
-        var found = new HashSet<int>();
-
-        visited[0] = true;
-        queue.Enqueue(0);
-
-        while (queue.Count > 0)
-        {
-            int i = queue.Dequeue();
-            Instruction cur = insns[i];
-
-            if (emitsAtIdx.TryGetValue(i, out List<int> emitted))
-            {
-                bool blockedInline = disabledTokens != null &&
-                    inlineFlagTokenByIdx != null &&
-                    inlineFlagTokenByIdx.TryGetValue(i, out int inlineTok) &&
-                    disabledTokens.Contains(inlineTok);
-                if (!blockedInline)
-                    foreach (int id in emitted) found.Add(id);
-            }
-
-            bool isDisabledFlagPush = cur.Op == OpCodes.Ldc_I4_0;
-            if (!isDisabledFlagPush && disabledTokens != null)
-            {
-                if ((cur.Op == OpCodes.Ldsfld || cur.Op == OpCodes.Ldfld || cur.Op == OpCodes.Call || cur.Op == OpCodes.Callvirt) &&
-                    disabledTokens.Contains(cur.IntOperand))
+                List<Func<bool>> clause = info.RequiredClauses[i];
+                list.Add(new CfgFlagSpec
                 {
-                    isDisabledFlagPush = true;
-                }
-                else if (localToFlagToken != null &&
-                         TryGetLdlocIndex(cur, out int locIdx) &&
-                         localToFlagToken.TryGetValue(locIdx, out int cachedTok) &&
-                         disabledTokens.Contains(cachedTok))
-                {
-                    isDisabledFlagPush = true;
-                }
+                    Label = info.GateLabels[i],
+                    EstProg = EstimateFlagProgression(info.GateLabels[i]),
+                    Evaluate = () => EvaluateClauses(new List<List<Func<bool>>> { clause }),
+                    IsProgressionCore = true
+                });
             }
-
-            if (isDisabledFlagPush)
-            {
-                // Follow an optional single unconditional `br.s` (C# compiles `(cond && Main.hardMode) & other`
-                // as `ldsfld Main.hardMode; br.s T; ldc.i4.0; T: ldloc other; and; brfalse`).
-                int c = FollowSingleUnconditionalBr(insns, offsetToIdx, i + 1);
-                if (c >= 0 && c < insns.Count)
-                {
-                    if (TryGetCondBranch(insns[c], out bool isBrFalse, out int brTarget))
-                    {
-                        int next = isBrFalse ? ResolveTargetIdx(offsetToIdx, brTarget, insns.Count) : c + 1;
-                        EnqueueIfUnvisited(next, visited, queue);
-                        continue;
-                    }
-                    if (c + 2 < insns.Count && IsSimpleSinglePush(insns[c].Op) && insns[c + 1].Op == OpCodes.And &&
-                        TryGetCondBranch(insns[c + 2], out bool isAndBrFalse, out int andBrTarget))
-                    {
-                        int next = isAndBrFalse ? ResolveTargetIdx(offsetToIdx, andBrTarget, insns.Count) : c + 3;
-                        EnqueueIfUnvisited(next, visited, queue);
-                        continue;
-                    }
-                    if (c + 1 < insns.Count && insns[c].Op == OpCodes.And &&
-                        TryGetCondBranch(insns[c + 1], out bool isPostAndBrFalse, out int postAndTarget))
-                    {
-                        int next = isPostAndBrFalse ? ResolveTargetIdx(offsetToIdx, postAndTarget, insns.Count) : c + 2;
-                        EnqueueIfUnvisited(next, visited, queue);
-                        continue;
-                    }
-                    // Handle negated flag patterns (`!flag`, `(!flag | other)`, `(other | !flag)`),
-                    // such as `ldsfld Main.hardMode; ldc.i4.0; ceq; ldloc other; or; brtrue -> skip`.
-                    if (cur.Op != OpCodes.Ldc_I4_0 &&
-                        c + 2 < insns.Count && insns[c].Op == OpCodes.Ldc_I4_0 && insns[c + 1].Op == OpCodes.Ceq)
-                    {
-                        if (TryGetCondBranch(insns[c + 2], out bool isNegBrFalse, out int negTarget))
-                        {
-                            int next = isNegBrFalse ? c + 3 : ResolveTargetIdx(offsetToIdx, negTarget, insns.Count);
-                            EnqueueIfUnvisited(next, visited, queue);
-                            continue;
-                        }
-                        if (c + 4 < insns.Count && IsSimpleSinglePush(insns[c + 2].Op) && insns[c + 3].Op == OpCodes.Or &&
-                            TryGetCondBranch(insns[c + 4], out bool isOrBrFalse, out int orTarget))
-                        {
-                            int next = isOrBrFalse ? c + 5 : ResolveTargetIdx(offsetToIdx, orTarget, insns.Count);
-                            EnqueueIfUnvisited(next, visited, queue);
-                            continue;
-                        }
-                        if (c + 3 < insns.Count && insns[c + 2].Op == OpCodes.Or &&
-                            TryGetCondBranch(insns[c + 3], out bool isPostOrBrFalse, out int postOrTarget))
-                        {
-                            int next = isPostOrBrFalse ? c + 4 : ResolveTargetIdx(offsetToIdx, postOrTarget, insns.Count);
-                            EnqueueIfUnvisited(next, visited, queue);
-                            continue;
-                        }
-                    }
-                }
-            }
-
-            if (cur.Op == OpCodes.Ret || cur.Op == OpCodes.Throw)
-                continue;
-
-            if (cur.Op == OpCodes.Br || cur.Op == OpCodes.Br_S)
-            {
-                EnqueueIfUnvisited(ResolveTargetIdx(offsetToIdx, cur.NextOffset + cur.IntOperand, insns.Count), visited, queue);
-                continue;
-            }
-
-            if (cur.Op == OpCodes.Switch && cur.SwitchTargets != null)
-            {
-                foreach (int rel in cur.SwitchTargets)
-                    EnqueueIfUnvisited(ResolveTargetIdx(offsetToIdx, cur.NextOffset + rel, insns.Count), visited, queue);
-                EnqueueIfUnvisited(i + 1, visited, queue);
-                continue;
-            }
-
-            if (cur.Op.OperandType == OperandType.InlineBrTarget || cur.Op.OperandType == OperandType.ShortInlineBrTarget)
-                EnqueueIfUnvisited(ResolveTargetIdx(offsetToIdx, cur.NextOffset + cur.IntOperand, insns.Count), visited, queue);
-
-            EnqueueIfUnvisited(i + 1, visited, queue);
+            HelperFlagCache[helper] = list;
+            return list;
         }
-
-        return found;
+        catch
+        {
+            return empty;
+        }
     }
 
     // Vanilla Traveling Merchant (SetupTravelShop_GetItem and SetupTravelShop_GetPainting)
@@ -858,10 +675,9 @@ public static partial class NpcSpawnAnalyzer
             byte[] il = shake?.GetMethodBody()?.GetILAsByteArray();
             if (il == null || il.Length < 32) return 0;
 
-            List<Instruction> insns = DecodeInstructions(il);
+            List<IlInstruction> insns = DecodeInstructions(il);
             Module module = shake.Module;
 
-            // Find the local variable that stores `WorldGen.GetTreeType(...)`
             int treeTypeLocal = -1;
             for (int i = 0; i + 1 < insns.Count; i++)
             {
@@ -880,8 +696,6 @@ public static partial class NpcSpawnAnalyzer
                 }
             }
 
-            // Track active TreeTypes value (`Terraria.Enums.TreeTypes`: Corrupt=4, Crimson=5, Hallowed=7)
-            // across each fruit section in WorldGen.ShakeTree
             int currentTreeType = -1;
             var seen = new HashSet<int>();
             for (int i = 0; i < insns.Count; i++)
@@ -933,8 +747,6 @@ public static partial class NpcSpawnAnalyzer
         return count;
     }
 
-    // Item-emission extractors map each produced item to its exact producer IL index
-    // so branch-specific ternary writes stay attached to their own branch.
     private static void AddEmit(Dictionary<int, List<int>> map, int idx, int itemId)
     {
         if (itemId <= 0 || itemId >= ItemLoader.ItemCount) return;
@@ -945,7 +757,7 @@ public static partial class NpcSpawnAnalyzer
     }
 
     private static bool TryResolveItemProducerAt(
-        List<Instruction> insns,
+        List<IlInstruction> insns,
         int idx,
         Module module,
         Type[] typeArgs,
@@ -954,7 +766,7 @@ public static partial class NpcSpawnAnalyzer
     {
         itemId = 0;
         if (idx < 0 || idx >= insns.Count) return false;
-        Instruction ins = insns[idx];
+        IlInstruction ins = insns[idx];
 
         if (TryGetConstInt(ins, out int val) && val > 0 && val < ItemID.Count)
         {
@@ -985,7 +797,7 @@ public static partial class NpcSpawnAnalyzer
     }
 
     private static void CollectProducersFeedingSink(
-        List<Instruction> insns,
+        List<IlInstruction> insns,
         Dictionary<int, int> offsetToIdx,
         int sinkIdx,
         Module module,
@@ -995,11 +807,9 @@ public static partial class NpcSpawnAnalyzer
     {
         if (sinkIdx <= 0) return;
 
-        // Direct producer right before sink
         if (TryResolveItemProducerAt(insns, sinkIdx - 1, module, typeArgs, methodArgs, out int directId))
             AddEmit(map, sinkIdx - 1, directId);
 
-        // Ternary arm jumping directly to sink (ldc.i4 X; br.s <sink>)
         int sinkOffset = insns[sinkIdx].Offset;
         int lookbackStart = Math.Max(1, sinkIdx - 12);
         for (int k = lookbackStart; k < sinkIdx; k++)
@@ -1012,7 +822,6 @@ public static partial class NpcSpawnAnalyzer
             }
         }
 
-        // Inline array pool passed to Utils.NextFromList<short/int>
         if (sinkIdx >= 4 && insns[sinkIdx - 1].Op == OpCodes.Call)
         {
             try
@@ -1022,9 +831,7 @@ public static partial class NpcSpawnAnalyzer
                 {
                     Type elemType = mi.GetGenericArguments()[0];
                     if (elemType == typeof(short) || elemType == typeof(int))
-                    {
                         ExtractArrayInitializerItems(insns, sinkIdx - 1, elemType, module, typeArgs, methodArgs, map);
-                    }
                 }
             }
             catch { }
@@ -1032,7 +839,7 @@ public static partial class NpcSpawnAnalyzer
     }
 
     private static void ExtractArrayInitializerItems(
-        List<Instruction> insns,
+        List<IlInstruction> insns,
         int callIdx,
         Type elemType,
         Module module,
@@ -1040,7 +847,6 @@ public static partial class NpcSpawnAnalyzer
         Type[] methodArgs,
         Dictionary<int, List<int>> map)
     {
-        // Static blob initialization via RuntimeHelpers.InitializeArray(new T[N], ldtoken field).
         for (int k = callIdx - 1; k >= Math.Max(2, callIdx - 8); k--)
         {
             if (insns[k].Op == OpCodes.Call)
@@ -1074,7 +880,6 @@ public static partial class NpcSpawnAnalyzer
             }
         }
 
-        // Pattern B: Inline stelem.i2 / stelem.i4 element stores right before NextFromList
         for (int k = callIdx - 1; k >= Math.Max(1, callIdx - 32); k--)
         {
             if (insns[k].Op == OpCodes.Newarr) break;
@@ -1086,10 +891,8 @@ public static partial class NpcSpawnAnalyzer
         }
     }
 
-    private static bool IsStindTargetingArg(List<Instruction> insns, int stindIdx, int expectedArgIdx)
+    private static bool IsStindTargetingArg(List<IlInstruction> insns, int stindIdx, int expectedArgIdx)
     {
-        // Walk back a short window before stind.i4 to confirm which ref/out parameter address was pushed
-        // (e.g. CatchFish has arg.2 = ref int itemDrop and arg.3 = ref int npcSpawn; never confuse them).
         int start = Math.Max(0, stindIdx - 14);
         for (int k = stindIdx - 1; k >= start; k--)
         {
@@ -1110,12 +913,11 @@ public static partial class NpcSpawnAnalyzer
     }
 
     private static Dictionary<int, List<int>> ExtractStindI4ItemMap(
-        List<Instruction> insns, Dictionary<int, int> offsetToIdx, Module module, Type[] typeArgs, Type[] methodArgs)
+        List<IlInstruction> insns, Dictionary<int, int> offsetToIdx, Module module, Type[] typeArgs, Type[] methodArgs)
     {
         var map = new Dictionary<int, List<int>>();
         for (int i = 1; i < insns.Count; i++)
         {
-            // SetupTravelShop_GetItem / SetupTravelShop_GetPainting write to `out int it` (arg.2)
             if (insns[i].Op == OpCodes.Stind_I4 && IsStindTargetingArg(insns, i, expectedArgIdx: 2))
                 CollectProducersFeedingSink(insns, offsetToIdx, i, module, typeArgs, methodArgs, map);
         }
@@ -1123,7 +925,7 @@ public static partial class NpcSpawnAnalyzer
     }
 
     private static Dictionary<int, List<int>> ExtractFishingRollItemMap(
-        List<Instruction> insns, Dictionary<int, int> offsetToIdx, Module module, Type[] typeArgs, Type[] methodArgs)
+        List<IlInstruction> insns, Dictionary<int, int> offsetToIdx, Module module, Type[] typeArgs, Type[] methodArgs)
     {
         var map = new Dictionary<int, List<int>>();
         FieldInfo rolledField = typeof(FishingAttempt).GetField("rolledItemDrop", BindingFlags.Instance | BindingFlags.Public);
@@ -1138,12 +940,11 @@ public static partial class NpcSpawnAnalyzer
     }
 
     private static Dictionary<int, List<int>> ExtractModCatchFishItemMap(
-        List<Instruction> insns, Dictionary<int, int> offsetToIdx, Module module, Type[] typeArgs, Type[] methodArgs)
+        List<IlInstruction> insns, Dictionary<int, int> offsetToIdx, Module module, Type[] typeArgs, Type[] methodArgs)
     {
         var map = new Dictionary<int, List<int>>();
         for (int i = 0; i < insns.Count; i++)
         {
-            // Capture every ModContent.ItemType<T>() call inside CatchFish (excluding bait/pole comparisons and HasItem checks)
             if (insns[i].Op == OpCodes.Call)
             {
                 if (i + 1 < insns.Count)
@@ -1171,7 +972,6 @@ public static partial class NpcSpawnAnalyzer
             }
             else if (insns[i].Op == OpCodes.Stind_I4 && IsStindTargetingArg(insns, i, expectedArgIdx: 2))
             {
-                // Only capture writes to `ref int itemDrop` (arg.2), never `ref int npcSpawn` (arg.3)
                 CollectProducersFeedingSink(insns, offsetToIdx, i, module, typeArgs, methodArgs, map);
             }
         }
@@ -1179,7 +979,7 @@ public static partial class NpcSpawnAnalyzer
     }
 
     private static Dictionary<int, List<int>> ExtractAnglerRewardItemMap(
-        List<Instruction> insns, Dictionary<int, int> offsetToIdx, Module module, Type[] typeArgs, Type[] methodArgs)
+        List<IlInstruction> insns, Dictionary<int, int> offsetToIdx, Module module, Type[] typeArgs, Type[] methodArgs)
     {
         var map = new Dictionary<int, List<int>>();
         for (int i = 1; i < insns.Count; i++)

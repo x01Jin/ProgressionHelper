@@ -4,4 +4,9 @@
   <Import Project="$(UserProfile)\Documents\My Games\Terraria\tModLoader\ModSources\tModLoader.targets" Condition="!Exists('..\tModLoader.targets') And ('$(tMLPath)' == '' Or !Exists('$(tMLPath)\tMLMod.targets')) And Exists('$(UserProfile)\Documents\My Games\Terraria\tModLoader\ModSources\tModLoader.targets')" />
   <PropertyGroup>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests\**" />
+    <None Remove="tests\**" />
+    <EmbeddedResource Remove="tests\**" />
+  </ItemGroup>
 </Project>

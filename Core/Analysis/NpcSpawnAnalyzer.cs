@@ -4,38 +4,20 @@ using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using Terraria;
+using Terraria.GameContent.Bestiary;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Utilities;
+using static ProgressionHelper.Core.IlCfgEngine;
 
 namespace ProgressionHelper.Core;
 
 /// <summary>
-/// Reads ModNPC.SpawnChance and Terraria.NPC.SpawnNPC IL once at mod load to extract
-/// progression flag gates (Main.hardMode, NPC.downed*, mod DownedBossSystem.*, SpawnCondition.*).
+/// Reads Terraria.NPC.SpawnNPC, ModNPC.SpawnChance, GlobalNPC.EditSpawnPool, ModBiome.IsBiomeActive,
+/// and ModItem.CanUseItem IL once at mod load via the shared IlCfgEngine CFG reachability solver.
 /// </summary>
 public static partial class NpcSpawnAnalyzer
 {
-    private readonly struct Instruction
-    {
-        public readonly int Offset;
-        public readonly int NextOffset;
-        public readonly OpCode Op;
-        public readonly int IntOperand;
-        public readonly float FloatOperand;
-        public readonly int[] SwitchTargets;
-
-        public Instruction(int offset, int nextOffset, OpCode op, int intOperand, float floatOperand, int[] switchTargets = null)
-        {
-            Offset = offset;
-            NextOffset = nextOffset;
-            Op = op;
-            IntOperand = intOperand;
-            FloatOperand = floatOperand;
-            SwitchTargets = switchTargets;
-        }
-    }
-
     private sealed class FlagRef
     {
         public string Label { get; init; } = "";
@@ -52,34 +34,26 @@ public static partial class NpcSpawnAnalyzer
         public bool IsZeroSpawnOnly { get; set; }
     }
 
-    private static readonly OpCode[] SingleByteOps = new OpCode[256];
-    private static readonly OpCode[] MultiByteOps = new OpCode[256];
     private static readonly Dictionary<int, SpawnGateInfo> GatesByNpc = new();
     private static readonly HashSet<int> NpcsWithSpawnChance = new();
+    private static readonly HashSet<int> EditSpawnPoolNpcs = new();
     private static readonly HashSet<int> VanillaPreBossSpawnNpcs = new();
-
-    static NpcSpawnAnalyzer()
-    {
-        foreach (FieldInfo fi in typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
-        {
-            if (fi.GetValue(null) is not OpCode op) continue;
-            ushort val = (ushort)op.Value;
-            if (val < 0x100)
-                SingleByteOps[val] = op;
-            else if ((val & 0xFF00) == 0xFE00)
-                MultiByteOps[val & 0xFF] = op;
-        }
-    }
+    private static readonly Dictionary<Type, SpawnGateInfo> ModBiomeGates = new();
+    private static readonly Dictionary<MethodBase, List<CfgFlagSpec>> HelperFlagCache = new();
 
     public static void Unload()
     {
         GatesByNpc.Clear();
         NpcsWithSpawnChance.Clear();
+        EditSpawnPoolNpcs.Clear();
         VanillaPreBossSpawnNpcs.Clear();
+        ModBiomeGates.Clear();
+        HelperFlagCache.Clear();
         UnloadDynamicContentGates();
     }
 
-    public static bool HasSpawnChanceOverride(int npcId) => NpcsWithSpawnChance.Contains(npcId);
+    public static bool HasSpawnChanceOverride(int npcId) =>
+        NpcsWithSpawnChance.Contains(npcId) || EditSpawnPoolNpcs.Contains(npcId);
 
     /// <summary>
     /// True when Terraria.NPC.SpawnNPC IL proves this vanilla NPC can spawn with all progression flags disabled
@@ -103,8 +77,14 @@ public static partial class NpcSpawnAnalyzer
     {
         GatesByNpc.Clear();
         NpcsWithSpawnChance.Clear();
+        EditSpawnPoolNpcs.Clear();
+        VanillaPreBossSpawnNpcs.Clear();
+        ModBiomeGates.Clear();
+        HelperFlagCache.Clear();
 
+        int biomeGated = AnalyzeAllModBiomes();
         int vanillaGated = AnalyzeVanillaSpawnNpc();
+        int editPoolGated = AnalyzeAllGlobalEditSpawnPools();
         int moddedGated = 0;
 
         for (int npcId = NPCID.Count; npcId < NPCLoader.NPCCount; npcId++)
@@ -115,20 +95,42 @@ public static partial class NpcSpawnAnalyzer
             try
             {
                 MethodInfo sc = FindSpawnChanceOverride(mn.GetType());
-                SpawnGateInfo info = sc != null ? AnalyzeModNpc(sc) : null;
-                if (sc != null && (info == null || !info.GateLabels.Contains("SpawnChance == 0 (Subworld / Special)")))
-                    NpcsWithSpawnChance.Add(npcId);
-
-                if (info != null && info.RequiredClauses.Count > 0)
+                if (sc != null)
                 {
-                    GatesByNpc[npcId] = info;
+                    SpawnGateInfo info = AnalyzeModNpcSpawnChance(sc);
+                    bool isZeroOnly = info != null && info.IsZeroSpawnOnly;
+                    if (!isZeroOnly)
+                        NpcsWithSpawnChance.Add(npcId);
+
+                    if (info != null && info.RequiredClauses.Count > 0)
+                    {
+                        // If EditSpawnPool can also spawn this NPC with fewer gates, keep EditSpawnPool's gate
+                        // instead of forcing SpawnChance == 0 to override a real EditSpawnPool spawner.
+                        if (isZeroOnly && EditSpawnPoolNpcs.Contains(npcId))
+                            continue;
+
+                        MergeNpcGateInfo(npcId, info);
+                        moddedGated++;
+                    }
+                }
+                else if (!EditSpawnPoolNpcs.Contains(npcId) && ShouldGateNonOverridingModNpc(npcId))
+                {
+                    // Base ModNPC.SpawnChance returns 0f. Hostile non-boss ModNPCs with no SpawnChance override,
+                    // no EditSpawnPool registration, and no Pre-Boss biome Bestiary entry are scripted, subworld,
+                    // or unlisted miniboss spawns and stay locked until killed in-world.
+                    var zeroInfo = new SpawnGateInfo { MinEstimatedProgression = 7f, IsZeroSpawnOnly = true };
+                    zeroInfo.GateLabels.Add("SpawnChance == 0 (Scripted / Special)");
+                    zeroInfo.RequiredClauses.Add(new List<Func<bool>> { () => false });
+                    GatesByNpc[npcId] = zeroInfo;
                     moddedGated++;
                 }
             }
             catch { }
         }
 
-        mod?.Logger.Info($"[ProgressionHelper] NpcSpawnAnalyzer extracted dynamic spawn gates for {vanillaGated} vanilla + {moddedGated} modded NPCs.");
+        mod?.Logger.Info(
+            $"[ProgressionHelper] NpcSpawnAnalyzer extracted dynamic spawn gates for " +
+            $"{vanillaGated} vanilla + {moddedGated} modded NPCs ({editPoolGated} EditSpawnPool, {biomeGated} ModBiomes).");
         BuildDynamicContentGates(mod);
     }
 
@@ -151,20 +153,113 @@ public static partial class NpcSpawnAnalyzer
             : new List<string>();
     }
 
-    private static SpawnGateInfo AnalyzeModNpc(MethodInfo mi)
+    private static bool ShouldGateNonOverridingModNpc(int npcId)
+    {
+        if (ContentSamples.NpcsByNetId == null || !ContentSamples.NpcsByNetId.TryGetValue(npcId, out NPC sample))
+            return false;
+        if (sample.townNPC || sample.friendly || sample.CountsAsACritter || sample.boss)
+            return false;
+        if (npcId >= 0 && npcId < NPCID.Sets.ShouldBeCountedAsBoss.Length && NPCID.Sets.ShouldBeCountedAsBoss[npcId])
+            return false;
+
+        // If the NPC is hidden in the Bestiary or has Hardmode/miniboss stats, require an in-world kill
+        // rather than letting an unspawnable scripted/subworld NPC leak Pre-Boss loot.
+        bool hiddenInBestiary = NPCID.Sets.NPCBestiaryDrawOffset.TryGetValue(npcId, out var mods) && mods.Hide;
+        if (hiddenInBestiary) return true;
+        if (sample.lifeMax >= 260 || sample.defense >= 22) return true;
+
+        bool hasBestiaryBiome = false;
+        try
+        {
+            BestiaryEntry entry = Main.BestiaryDB?.FindEntryByNPCID(npcId);
+            if (entry?.Info != null)
+                hasBestiaryBiome = entry.Info.Any(el => el is FilterProviderInfoElement);
+        }
+        catch { }
+
+        return !hasBestiaryBiome;
+    }
+
+    private static void MergeNpcGateInfo(int npcId, SpawnGateInfo incoming)
+    {
+        if (incoming == null || incoming.RequiredClauses.Count == 0) return;
+        if (!GatesByNpc.TryGetValue(npcId, out SpawnGateInfo existing))
+        {
+            GatesByNpc[npcId] = incoming;
+            return;
+        }
+
+        if (existing.IsZeroSpawnOnly && !incoming.IsZeroSpawnOnly)
+        {
+            GatesByNpc[npcId] = incoming;
+            return;
+        }
+
+        for (int i = 0; i < incoming.GateLabels.Count && i < incoming.RequiredClauses.Count; i++)
+        {
+            if (!existing.GateLabels.Contains(incoming.GateLabels[i]))
+            {
+                existing.GateLabels.Add(incoming.GateLabels[i]);
+                existing.RequiredClauses.Add(incoming.RequiredClauses[i]);
+            }
+        }
+        if (incoming.MinEstimatedProgression > existing.MinEstimatedProgression)
+            existing.MinEstimatedProgression = incoming.MinEstimatedProgression;
+        existing.IsZeroSpawnOnly = existing.IsZeroSpawnOnly && incoming.IsZeroSpawnOnly;
+    }
+
+    /// <summary>
+    /// Pre-analyzes every loaded ModBiome.IsBiomeActive(Player) method so progression-gated
+    /// modded biomes automatically propagate their flags to InModBiome&lt;T&gt;() callers.
+    /// </summary>
+    private static int AnalyzeAllModBiomes()
+    {
+        int gated = 0;
+        foreach (Mod mod in ModLoader.Mods)
+        {
+            if (mod == null) continue;
+            IEnumerable<ModBiome> biomes;
+            try { biomes = mod.GetContent<ModBiome>(); }
+            catch { continue; }
+
+            foreach (ModBiome biome in biomes)
+            {
+                if (biome == null) continue;
+                try
+                {
+                    MethodInfo iba = FindMethodInHierarchy(biome.GetType(), typeof(ModBiome), "IsBiomeActive", new[] { typeof(Player) });
+                    if (iba == null) continue;
+
+                    SpawnGateInfo info = AnalyzeBoolMethodWithCfg(iba);
+                    if (info != null && info.RequiredClauses.Count > 0)
+                    {
+                        ModBiomeGates[biome.GetType()] = info;
+                        gated++;
+                    }
+                }
+                catch { }
+            }
+        }
+        return gated;
+    }
+
+    /// <summary>
+    /// CFG reachability analysis for ModNPC.SpawnChance(NPCSpawnInfo).
+    /// Handles early returns (`if (!hm) return 0f;`), positive guards (`if (hm) return 0.1f; return 0f;`),
+    /// ternaries (`hm ? 0.1f : 0f`), local-cached flags, static bool[] arrays, ModBiome gates,
+    /// 1-hop mod helper methods, and SpawnCondition.* fields.
+    /// </summary>
+    private static SpawnGateInfo AnalyzeModNpcSpawnChance(MethodInfo mi)
     {
         if (mi == null) return null;
 
-        MethodBody body = mi.GetMethodBody();
-        byte[] il = body?.GetILAsByteArray();
+        byte[] il = mi.GetMethodBody()?.GetILAsByteArray();
         if (il == null || il.Length < 2) return null;
 
-        List<Instruction> insns = DecodeInstructions(il);
+        List<IlInstruction> insns = DecodeInstructions(il);
         if (insns.Count == 0) return null;
 
-        // Detect constant-zero SpawnChance overrides (e.g. `return 0f;` on subworld-only or scripted enemies).
-        // HasKilledNpc(npcId) in ProgressionGraph still overrides this once the player kills the mob in-world.
-        if (IsAlwaysZeroReturn(insns))
+        if (IsAlwaysZeroFloatReturn(insns))
         {
             var zeroInfo = new SpawnGateInfo { MinEstimatedProgression = 7f, IsZeroSpawnOnly = true };
             zeroInfo.GateLabels.Add("SpawnChance == 0 (Subworld / Special)");
@@ -174,120 +269,253 @@ public static partial class NpcSpawnAnalyzer
 
         if (il.Length < 6) return null;
 
-        var offsetToIndex = new Dictionary<int, int>(insns.Count);
-        for (int i = 0; i < insns.Count; i++)
-            offsetToIndex[insns[i].Offset] = i;
-
+        Dictionary<int, int> offsetToIdx = BuildOffsetMap(insns);
         Module module = mi.Module;
         Type[] typeArgs = mi.DeclaringType?.IsGenericType == true ? mi.DeclaringType.GetGenericArguments() : Type.EmptyTypes;
         Type[] methodArgs = mi.IsGenericMethod ? mi.GetGenericArguments() : Type.EmptyTypes;
 
         var info = new SpawnGateInfo();
-        var pendingOr = new List<(FlagRef Flag, int TargetOffset, bool IsKnown)>();
-        var spawnConditions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (int i = 0; i < insns.Count; i++)
+        // Collect all non-zero float return sites as the CFG reachability target.
+        Dictionary<int, List<int>> nonZeroEmits = BuildNonZeroFloatReturnEmits(insns, offsetToIdx);
+        if (nonZeroEmits.Count > 0)
         {
-            Instruction cur = insns[i];
+            List<CfgFlagSpec> flagSpecs = DiscoverMethodFlagSpecs(
+                insns, module, typeArgs, methodArgs,
+                includeZoneGetters: true,
+                includeHelpers: true,
+                ownerAssembly: mi.DeclaringType?.Assembly);
 
-            // Prune OR-branches whose skip target has already been passed
-            if (pendingOr.Count > 0)
-                pendingOr.RemoveAll(p => p.TargetOffset < cur.Offset);
+            Dictionary<int, int> localToFlagToken = DiscoverFlagCachedLocals(insns, flagSpecs);
+            HashSet<int> baseline = RunFlagGatedCfgBfs(insns, offsetToIdx, nonZeroEmits, null, localToFlagToken, null, null);
 
-            // Track SpawnCondition.* fields referenced by SpawnChance
-            if (cur.Op == OpCodes.Ldsfld)
+            if (baseline.Count > 0)
             {
-                try
+                var coreSpecs = new List<CfgFlagSpec>();
+                foreach (CfgFlagSpec spec in flagSpecs)
                 {
-                    FieldInfo fi = module.ResolveField(cur.IntOperand, typeArgs, methodArgs);
-                    if (fi != null && fi.DeclaringType == typeof(SpawnCondition))
-                        spawnConditions.Add(fi.Name);
-                }
-                catch { }
-            }
+                    if (!spec.IsProgressionCore) continue;
+                    coreSpecs.Add(spec);
 
-            // Look for conditional branches following a stack value
-            bool isBrFalse = cur.Op == OpCodes.Brfalse || cur.Op == OpCodes.Brfalse_S;
-            bool isBrTrue = cur.Op == OpCodes.Brtrue || cur.Op == OpCodes.Brtrue_S;
-            if (!isBrFalse && !isBrTrue) continue;
+                    HashSet<int> withoutFlag = RunFlagGatedCfgBfs(
+                        insns, offsetToIdx, nonZeroEmits,
+                        spec.Tokens.Count > 0 ? spec.Tokens : null,
+                        localToFlagToken,
+                        inlineFlagTokenByIdx: null,
+                        spec.ArrayAccesses.Count > 0 ? spec.ArrayAccesses : null);
 
-            int branchTarget = cur.NextOffset + cur.IntOperand;
-            FlagRef flag = i > 0 ? TryResolveFlagProducerAt(insns, i - 1, module, typeArgs, methodArgs) : null;
-
-            if (isBrFalse)
-            {
-                if (IsZeroReturnAt(insns, offsetToIndex, branchTarget))
-                {
-                    // Collect any preceding OR-branches that jumped right over this check
-                    var matchingOr = pendingOr.Where(p => p.TargetOffset == cur.NextOffset).ToList();
-                    pendingOr.RemoveAll(p => p.TargetOffset == cur.NextOffset);
-
-                    if (flag != null && matchingOr.All(m => m.IsKnown))
+                    if (withoutFlag.Count == 0)
                     {
-                        var clauseFlags = new List<FlagRef>();
-                        foreach (var m in matchingOr) clauseFlags.Add(m.Flag);
-                        clauseFlags.Add(flag);
-
-                        if (clauseFlags.Any(f => f.IsProgressionCore))
-                            AddClause(info, clauseFlags);
+                        AddSingleClause(info, spec.Label, spec.Evaluate, spec.EstProg);
                     }
                 }
-            }
-            else // isBrTrue
-            {
-                if (IsZeroReturnAt(insns, offsetToIndex, cur.NextOffset))
-                {
-                    // Fallthrough returns 0f: this branch + all pending OR-branches jumping to same target form an OR-clause
-                    var matchingOr = pendingOr.Where(p => p.TargetOffset == branchTarget).ToList();
-                    pendingOr.RemoveAll(p => p.TargetOffset == branchTarget);
 
-                    if (flag != null && matchingOr.All(m => m.IsKnown))
+                // Pairwise OR check for methods requiring (flagA || flagB) when neither alone blocks spawning
+                // (e.g. `Main.hardMode || Main.remixWorld` or `downedBossA || downedBossB`).
+                if (info.RequiredClauses.Count == 0 && coreSpecs.Count >= 1)
+                {
+                    List<CfgFlagSpec> pairCandidates = flagSpecs.Take(8).ToList();
+                    for (int a = 0; a < pairCandidates.Count; a++)
                     {
-                        var clauseFlags = new List<FlagRef>();
-                        foreach (var m in matchingOr) clauseFlags.Add(m.Flag);
-                        clauseFlags.Add(flag);
+                        for (int b = a + 1; b < pairCandidates.Count; b++)
+                        {
+                            CfgFlagSpec sa = pairCandidates[a];
+                            CfgFlagSpec sb = pairCandidates[b];
+                            if (!sa.IsProgressionCore && !sb.IsProgressionCore) continue;
 
-                        if (clauseFlags.Any(f => f.IsProgressionCore))
-                            AddClause(info, clauseFlags);
+                            var mergedToks = new HashSet<int>(sa.Tokens);
+                            foreach (int tk in sb.Tokens) mergedToks.Add(tk);
+                            var mergedArr = new HashSet<(int, int)>(sa.ArrayAccesses);
+                            foreach (var acc in sb.ArrayAccesses) mergedArr.Add(acc);
+
+                            HashSet<int> withoutPair = RunFlagGatedCfgBfs(
+                                insns, offsetToIdx, nonZeroEmits,
+                                mergedToks.Count > 0 ? mergedToks : null,
+                                localToFlagToken,
+                                inlineFlagTokenByIdx: null,
+                                mergedArr.Count > 0 ? mergedArr : null);
+
+                            if (withoutPair.Count == 0)
+                            {
+                                string lbl = $"{sa.Label} | {sb.Label}";
+                                if (!info.GateLabels.Contains(lbl))
+                                {
+                                    info.GateLabels.Add(lbl);
+                                    info.RequiredClauses.Add(new List<Func<bool>> { sa.Evaluate, sb.Evaluate });
+                                    float pairMin = Math.Min(sa.EstProg, sb.EstProg);
+                                    if (pairMin > info.MinEstimatedProgression)
+                                        info.MinEstimatedProgression = pairMin;
+                                }
+                            }
+                        }
                     }
-                }
-                else if (branchTarget > cur.NextOffset && !IsZeroReturnAt(insns, offsetToIndex, branchTarget))
-                {
-                    // Potential leading arm of an OR-group (`!a && !b => return 0f`), never an exclusion (`if (inDungeon) return 0f;`)
-                    pendingOr.Add((flag, branchTarget, flag != null));
                 }
             }
         }
 
-        // Also infer SpawnCondition.* tier when EVERY SpawnCondition used by this NPC is progression-gated
+        // Also infer SpawnCondition.* tier when EVERY SpawnCondition referenced in SpawnChance is progression-gated.
+        var spawnConditions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (IlInstruction ins in insns)
+        {
+            if (ins.Op != OpCodes.Ldsfld) continue;
+            try
+            {
+                FieldInfo fi = module.ResolveField(ins.IntOperand, typeArgs, methodArgs);
+                if (fi != null && fi.DeclaringType == typeof(SpawnCondition))
+                    spawnConditions.Add(fi.Name);
+            }
+            catch { }
+        }
         ApplySpawnConditionGates(info, spawnConditions);
 
         return info.RequiredClauses.Count > 0 ? info : null;
     }
 
-    private static void AddClause(SpawnGateInfo info, List<FlagRef> clauseFlags)
+    /// <summary>
+    /// Scans all loaded GlobalNPC.EditSpawnPool(IDictionary&lt;int, float&gt; pool, NPCSpawnInfo spawnInfo)
+    /// overrides via CFG reachability to discover which modded NPCs are injected into the spawn pool
+    /// and what progression flags gate them.
+    /// </summary>
+    private static int AnalyzeAllGlobalEditSpawnPools()
     {
-        string label = string.Join(" | ", clauseFlags.Select(f => f.Label));
-        if (info.GateLabels.Contains(label)) return;
-        info.GateLabels.Add(label);
-        info.RequiredClauses.Add(clauseFlags.Select(f => f.Evaluate).ToList());
-
-        // Conservative minimum progression estimate for an OR-clause is the minimum of its branches
-        float clauseMin = float.MaxValue;
-        foreach (FlagRef f in clauseFlags)
+        int gated = 0;
+        foreach (Mod mod in ModLoader.Mods)
         {
-            float est = EstimateFlagProgression(f.Label);
-            if (est < clauseMin) clauseMin = est;
+            if (mod == null) continue;
+            IEnumerable<GlobalNPC> globals;
+            try { globals = mod.GetContent<GlobalNPC>(); }
+            catch { continue; }
+
+            foreach (GlobalNPC gn in globals)
+            {
+                if (gn == null) continue;
+                try
+                {
+                    MethodInfo esp = FindMethodInHierarchy(
+                        gn.GetType(), typeof(GlobalNPC), "EditSpawnPool",
+                        new[] { typeof(IDictionary<int, float>), typeof(NPCSpawnInfo) });
+                    if (esp == null) continue;
+
+                    byte[] il = esp.GetMethodBody()?.GetILAsByteArray();
+                    if (il == null || il.Length < 12) continue;
+
+                    List<IlInstruction> insns = DecodeInstructions(il);
+                    if (insns.Count == 0) continue;
+
+                    Dictionary<int, int> offsetToIdx = BuildOffsetMap(insns);
+                    Module module = esp.Module;
+                    Type[] typeArgs = esp.DeclaringType?.IsGenericType == true ? esp.DeclaringType.GetGenericArguments() : Type.EmptyTypes;
+                    Type[] methodArgs = esp.IsGenericMethod ? esp.GetGenericArguments() : Type.EmptyTypes;
+
+                    Dictionary<int, List<int>> npcEmits = ExtractEditSpawnPoolNpcMap(insns, module, typeArgs, methodArgs);
+                    if (npcEmits.Count == 0) continue;
+
+                    List<CfgFlagSpec> flagSpecs = DiscoverMethodFlagSpecs(
+                        insns, module, typeArgs, methodArgs,
+                        includeZoneGetters: true,
+                        includeHelpers: true,
+                        ownerAssembly: esp.DeclaringType?.Assembly);
+                    Dictionary<int, int> localToFlagToken = DiscoverFlagCachedLocals(insns, flagSpecs);
+
+                    HashSet<int> allNpcs = RunFlagGatedCfgBfs(insns, offsetToIdx, npcEmits, null, localToFlagToken, null, null);
+                    foreach (int npcId in allNpcs)
+                        EditSpawnPoolNpcs.Add(npcId);
+
+                    foreach (CfgFlagSpec spec in flagSpecs)
+                    {
+                        if (!spec.IsProgressionCore) continue;
+                        HashSet<int> withoutFlag = RunFlagGatedCfgBfs(
+                            insns, offsetToIdx, npcEmits,
+                            spec.Tokens.Count > 0 ? spec.Tokens : null,
+                            localToFlagToken,
+                            inlineFlagTokenByIdx: null,
+                            spec.ArrayAccesses.Count > 0 ? spec.ArrayAccesses : null);
+
+                        foreach (int npcId in allNpcs)
+                        {
+                            if (npcId < NPCID.Count || withoutFlag.Contains(npcId)) continue;
+                            if (!GatesByNpc.TryGetValue(npcId, out SpawnGateInfo info))
+                            {
+                                GatesByNpc[npcId] = info = new SpawnGateInfo();
+                                gated++;
+                            }
+                            AddSingleClause(info, spec.Label, spec.Evaluate, spec.EstProg);
+                        }
+                    }
+                }
+                catch { }
+            }
         }
-        if (clauseMin < float.MaxValue / 2f && clauseMin > info.MinEstimatedProgression)
-            info.MinEstimatedProgression = clauseMin;
+        return gated;
+    }
+
+    private static Dictionary<int, List<int>> ExtractEditSpawnPoolNpcMap(
+        List<IlInstruction> insns, Module module, Type[] typeArgs, Type[] methodArgs)
+    {
+        var map = new Dictionary<int, List<int>>();
+        for (int i = 0; i < insns.Count; i++)
+        {
+            if (insns[i].Op != OpCodes.Call) continue;
+            try
+            {
+                MethodBase mb = module.ResolveMethod(insns[i].IntOperand, typeArgs, methodArgs);
+                if (mb is not MethodInfo mi || mi.DeclaringType != typeof(ModContent) ||
+                    mi.Name != "NPCType" || !mi.IsGenericMethod || mi.GetParameters().Length != 0)
+                    continue;
+
+                // Ignore Remove / ContainsKey / TryGetValue checks so pool removal never registers as spawning.
+                bool isRemovalOrQuery = false;
+                for (int k = i + 1; k < Math.Min(insns.Count, i + 8); k++)
+                {
+                    if (insns[k].Op == OpCodes.Call || insns[k].Op == OpCodes.Callvirt)
+                    {
+                        try
+                        {
+                            MethodBase nextMb = module.ResolveMethod(insns[k].IntOperand, typeArgs, methodArgs);
+                            if (nextMb != null)
+                            {
+                                string nm = nextMb.Name;
+                                if (nm == "Remove" || nm == "ContainsKey" || nm == "TryGetValue" || nm == "AnyNPCs")
+                                    isRemovalOrQuery = true;
+                                if (nm == "Add" || nm == "set_Item" || nm == "TryAdd")
+                                    break;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                if (isRemovalOrQuery) continue;
+
+                object res = mi.Invoke(null, null);
+                if (res is int npcId && npcId >= NPCID.Count && npcId < NPCLoader.NPCCount)
+                {
+                    if (!map.TryGetValue(i, out List<int> list))
+                        map[i] = list = new List<int>(1);
+                    if (!list.Contains(npcId))
+                        list.Add(npcId);
+                }
+            }
+            catch { }
+        }
+        return map;
+    }
+
+    private static void AddSingleClause(SpawnGateInfo info, string label, Func<bool> eval, float estProg)
+    {
+        if (info == null || eval == null || string.IsNullOrWhiteSpace(label)) return;
+        if (!info.GateLabels.Contains(label))
+        {
+            info.GateLabels.Add(label);
+            info.RequiredClauses.Add(new List<Func<bool>> { eval });
+        }
+        if (estProg > info.MinEstimatedProgression)
+            info.MinEstimatedProgression = estProg;
     }
 
     private static void ApplySpawnConditionGates(SpawnGateInfo info, HashSet<string> conds)
     {
         if (conds.Count == 0) return;
 
-        // Every referenced SpawnCondition must require at least this tier (prevents false locks on dual-tier mobs)
         float minTier = float.MaxValue;
         Func<bool> gateFn = null;
         string gateLabel = "";
@@ -321,7 +549,6 @@ public static partial class NpcSpawnAnalyzer
             }
             else
             {
-                // Contains a Pre-Boss / general biome condition: do not gate via SpawnCondition
                 return;
             }
 
@@ -334,26 +561,21 @@ public static partial class NpcSpawnAnalyzer
         }
 
         if (gateFn != null && minTier < float.MaxValue / 2f)
-        {
-            if (!info.GateLabels.Contains(gateLabel))
-            {
-                info.GateLabels.Add(gateLabel);
-                info.RequiredClauses.Add(new List<Func<bool>> { gateFn });
-            }
-            if (minTier > info.MinEstimatedProgression)
-                info.MinEstimatedProgression = minTier;
-        }
+            AddSingleClause(info, gateLabel, gateFn, minTier);
     }
 
-    private static MethodInfo FindSpawnChanceOverride(Type t)
+    private static MethodInfo FindSpawnChanceOverride(Type t) =>
+        FindMethodInHierarchy(t, typeof(ModNPC), "SpawnChance", new[] { typeof(NPCSpawnInfo) });
+
+    private static MethodInfo FindMethodInHierarchy(Type t, Type stopType, string methodName, Type[] paramTypes)
     {
-        while (t != null && t != typeof(ModNPC) && t != typeof(object))
+        while (t != null && t != stopType && t != typeof(object))
         {
             MethodInfo mi = t.GetMethod(
-                "SpawnChance",
+                methodName,
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly,
                 null,
-                new[] { typeof(NPCSpawnInfo) },
+                paramTypes,
                 null);
             if (mi != null) return mi;
             t = t.BaseType;
@@ -361,218 +583,22 @@ public static partial class NpcSpawnAnalyzer
         return null;
     }
 
-    private static FlagRef TryResolveFlagProducerAt(List<Instruction> insns, int idx, Module module, Type[] typeArgs, Type[] methodArgs)
+    private static FlagRef TryBuildZoneFlagRef(string zoneOrHelperName)
     {
-        if (idx < 0 || idx >= insns.Count) return null;
-        Instruction insn = insns[idx];
+        string tag = ProgressionRules.ClassifyGatedZoneTag(zoneOrHelperName);
+        if (tag == null) return null;
 
-        // Support static bool[] array indexing (e.g. Fargo's Souls `WorldSavingSystem.DownedBoss[(int)boss]`):
-        // Pattern: ldsfld/call static bool[]; ldc.i4 <constIdx>; ldelem.u1/ldelem.i1
-        if ((insn.Op == OpCodes.Ldelem_U1 || insn.Op == OpCodes.Ldelem_I1) &&
-            idx >= 2 && TryGetConstInt(insns[idx - 1], out int elemIdx) && elemIdx >= 0)
+        return tag switch
         {
-            Instruction arrInsn = insns[idx - 2];
-            try
-            {
-                if (arrInsn.Op == OpCodes.Ldsfld)
-                {
-                    FieldInfo fi = module.ResolveField(arrInsn.IntOperand, typeArgs, methodArgs);
-                    if (fi != null && fi.IsStatic && fi.FieldType == typeof(bool[]) &&
-                        fi.Name.Contains("downed", StringComparison.OrdinalIgnoreCase))
-                    {
-                        int capturedIdx = elemIdx;
-                        return new FlagRef
-                        {
-                            Label = $"{fi.DeclaringType?.Name}.{fi.Name}[{capturedIdx}]",
-                            Evaluate = () => fi.GetValue(null) is bool[] arr && capturedIdx < arr.Length && arr[capturedIdx],
-                            IsProgressionCore = true
-                        };
-                    }
-                }
-                else if (arrInsn.Op == OpCodes.Call)
-                {
-                    MethodBase mb = module.ResolveMethod(arrInsn.IntOperand, typeArgs, methodArgs);
-                    if (mb is MethodInfo mi && mi.IsStatic && mi.ReturnType == typeof(bool[]) && mi.GetParameters().Length == 0 &&
-                        mi.Name.Contains("downed", StringComparison.OrdinalIgnoreCase))
-                    {
-                        int capturedIdx = elemIdx;
-                        return new FlagRef
-                        {
-                            Label = $"{mi.DeclaringType?.Name}.{mi.Name}[{capturedIdx}]",
-                            Evaluate = () => mi.Invoke(null, null) is bool[] arr && capturedIdx < arr.Length && arr[capturedIdx],
-                            IsProgressionCore = true
-                        };
-                    }
-                }
-            }
-            catch { }
-        }
-
-        return TryResolveFlagProducer(insn, module, typeArgs, methodArgs);
-    }
-
-    private static FlagRef TryResolveFlagProducer(Instruction insn, Module module, Type[] typeArgs, Type[] methodArgs)
-    {
-        if (insn.Op == OpCodes.Ldsfld)
-        {
-            try
-            {
-                FieldInfo fi = module.ResolveField(insn.IntOperand, typeArgs, methodArgs);
-                if (fi == null || !fi.IsStatic || fi.FieldType != typeof(bool))
-                    return null;
-
-                ClassifyStaticFlag(fi.DeclaringType?.Name, fi.Name, out bool accepted, out bool isCore);
-                if (!accepted) return null;
-
-                return new FlagRef
-                {
-                    Label = $"{fi.DeclaringType?.Name}.{fi.Name}",
-                    Evaluate = () => (bool)fi.GetValue(null),
-                    IsProgressionCore = isCore
-                };
-            }
-            catch { return null; }
-        }
-
-        if (insn.Op == OpCodes.Ldfld)
-        {
-            try
-            {
-                FieldInfo fi = module.ResolveField(insn.IntOperand, typeArgs, methodArgs);
-                if (fi != null && !fi.IsStatic && fi.FieldType == typeof(bool) &&
-                    fi.Name.StartsWith("Zone", StringComparison.Ordinal))
-                {
-                    return TryBuildZoneFlagRef(fi.Name);
-                }
-            }
-            catch { return null; }
-            return null;
-        }
-
-        if (insn.Op == OpCodes.Call || insn.Op == OpCodes.Callvirt)
-        {
-            try
-            {
-                MethodBase mb = module.ResolveMethod(insn.IntOperand, typeArgs, methodArgs);
-                if (mb is not MethodInfo mi || mi.ReturnType != typeof(bool) || mi.GetParameters().Length != 0)
-                    return null;
-
-                if (mi.IsStatic)
-                {
-                    ClassifyStaticFlag(mi.DeclaringType?.Name, mi.Name, out bool accepted, out bool isCore);
-                    if (!accepted) return null;
-
-                    return new FlagRef
-                    {
-                        Label = $"{mi.DeclaringType?.Name}.{mi.Name}",
-                        Evaluate = () => (bool)mi.Invoke(null, null),
-                        IsProgressionCore = isCore
-                    };
-                }
-
-                if (mi.Name.StartsWith("get_Zone", StringComparison.Ordinal))
-                    return TryBuildZoneFlagRef(mi.Name[4..]);
-            }
-            catch { return null; }
-        }
-
-        return null;
-    }
-
-    private static FlagRef TryBuildZoneFlagRef(string zoneName)
-    {
-        if (string.IsNullOrWhiteSpace(zoneName)) return null;
-        string zLow = zoneName.ToLowerInvariant();
-
-        if (zLow.Contains("hallow") || zLow.Contains("astral"))
-            return new FlagRef { Label = zoneName, Evaluate = () => Main.hardMode, IsProgressionCore = true };
-        if (zLow.Contains("dungeon") || zLow.Contains("abyss"))
-            return new FlagRef { Label = zoneName, Evaluate = () => NPC.downedBoss3, IsProgressionCore = true };
-        if (zLow.Contains("lihzhard") || zLow.Contains("temple"))
-            return new FlagRef { Label = zoneName, Evaluate = () => NPC.downedGolemBoss, IsProgressionCore = true };
-        if (zLow.Contains("meteor"))
-            return new FlagRef { Label = zoneName, Evaluate = () => NPC.downedBoss2, IsProgressionCore = true };
-        if (zLow.Contains("tower"))
-            return new FlagRef { Label = zoneName, Evaluate = () => NPC.downedAncientCultist, IsProgressionCore = true };
-        if (zLow.Contains("corrupt"))
-            return new FlagRef { Label = zoneName, Evaluate = () => !WorldGen.crimson || Main.hardMode || Main.drunkWorld, IsProgressionCore = true };
-        if (zLow.Contains("crimson"))
-            return new FlagRef { Label = zoneName, Evaluate = () => WorldGen.crimson || Main.hardMode || Main.drunkWorld, IsProgressionCore = true };
-
-        return null;
-    }
-
-    private static void ClassifyStaticFlag(string declaringType, string memberName, out bool accepted, out bool isProgressionCore)
-    {
-        accepted = false;
-        isProgressionCore = false;
-        if (string.IsNullOrWhiteSpace(memberName)) return;
-
-        string m = memberName.ToLowerInvariant();
-        if (m.StartsWith("get_")) m = m[4..];
-        string t = (declaringType ?? "").ToLowerInvariant();
-
-        // Core permanent world-progression flags (vanilla + any mod's DownedBossSystem / World flags)
-        if (m == "hardmode" || m.StartsWith("downed") || m.Contains("downed") ||
-            (t == "npc" && m.StartsWith("saved")))
-        {
-            accepted = true;
-            isProgressionCore = true;
-            return;
-        }
-
-        // Difficulty / world mode flags (only kept when OR-paired with a progression flag, e.g. revenge || downedMoonlord)
-        if (m == "expertmode" || m == "mastermode" || m == "revenge" || m == "death" ||
-            m == "eternitymode" || m == "masochistmode" ||
-            m == "getfixedboi" || m == "fortheworthy" || m == "zenithworld")
-        {
-            accepted = true;
-            isProgressionCore = false;
-        }
-    }
-
-    private static bool IsZeroReturnAt(List<Instruction> insns, Dictionary<int, int> offsetToIndex, int offset)
-    {
-        if (!offsetToIndex.TryGetValue(offset, out int idx)) return false;
-        Instruction cur = insns[idx];
-        if (cur.Op != OpCodes.Ldc_R4 || Math.Abs(cur.FloatOperand) > 0.00001f)
-            return false;
-
-        if (idx + 1 >= insns.Count) return false;
-        OpCode next = insns[idx + 1].Op;
-        if (next == OpCodes.Ret) return true;
-
-        // Debug/non-optimized IL pattern: ldc.r4 0.0; stloc.X; br.s <ldloc.X; ret>
-        if (next == OpCodes.Stloc || next == OpCodes.Stloc_S ||
-            next == OpCodes.Stloc_0 || next == OpCodes.Stloc_1 || next == OpCodes.Stloc_2 || next == OpCodes.Stloc_3)
-        {
-            if (idx + 2 < insns.Count && (insns[idx + 2].Op == OpCodes.Br || insns[idx + 2].Op == OpCodes.Br_S))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsAlwaysZeroReturn(List<Instruction> insns)
-    {
-        bool sawZeroFloat = false;
-        foreach (Instruction ins in insns)
-        {
-            OpCode op = ins.Op;
-            if (op == OpCodes.Nop || op == OpCodes.Ret || op == OpCodes.Br || op == OpCodes.Br_S ||
-                op == OpCodes.Stloc || op == OpCodes.Stloc_S || op == OpCodes.Stloc_0 || op == OpCodes.Stloc_1 || op == OpCodes.Stloc_2 || op == OpCodes.Stloc_3 ||
-                op == OpCodes.Ldloc || op == OpCodes.Ldloc_S || op == OpCodes.Ldloc_0 || op == OpCodes.Ldloc_1 || op == OpCodes.Ldloc_2 || op == OpCodes.Ldloc_3)
-                continue;
-
-            if (op == OpCodes.Ldc_R4 && Math.Abs(ins.FloatOperand) <= 0.00001f)
-            {
-                sawZeroFloat = true;
-                continue;
-            }
-
-            return false;
-        }
-        return sawZeroFloat;
+            "hardmode" => new FlagRef { Label = zoneOrHelperName, Evaluate = () => Main.hardMode, IsProgressionCore = true },
+            "skeletron" => new FlagRef { Label = zoneOrHelperName, Evaluate = () => NPC.downedBoss3, IsProgressionCore = true },
+            "golem" => new FlagRef { Label = zoneOrHelperName, Evaluate = () => NPC.downedGolemBoss, IsProgressionCore = true },
+            "evilboss" => new FlagRef { Label = zoneOrHelperName, Evaluate = () => NPC.downedBoss2, IsProgressionCore = true },
+            "cultist" => new FlagRef { Label = zoneOrHelperName, Evaluate = () => NPC.downedAncientCultist, IsProgressionCore = true },
+            "corrupt" => new FlagRef { Label = zoneOrHelperName, Evaluate = () => !WorldGen.crimson || Main.hardMode || Main.drunkWorld, IsProgressionCore = true },
+            "crimson" => new FlagRef { Label = zoneOrHelperName, Evaluate = () => WorldGen.crimson || Main.hardMode || Main.drunkWorld, IsProgressionCore = true },
+            _ => null
+        };
     }
 
     /// <summary>
@@ -592,18 +618,12 @@ public static partial class NpcSpawnAnalyzer
             byte[] il = spawnMethod.GetMethodBody()?.GetILAsByteArray();
             if (il == null || il.Length < 64) return 0;
 
-            List<Instruction> insns = DecodeInstructions(il);
+            List<IlInstruction> insns = DecodeInstructions(il);
             if (insns.Count == 0) return 0;
 
-            var offsetToIdx = new Dictionary<int, int>(insns.Count);
-            for (int i = 0; i < insns.Count; i++)
-                offsetToIdx[insns[i].Offset] = i;
-
+            Dictionary<int, int> offsetToIdx = BuildOffsetMap(insns);
             Module module = spawnMethod.Module;
 
-            // Pre-identify every `call NPC.NewNPC(...)` AND `callvirt List<int>.Add(npcId)` (used by Underground Desert).
-            // When NewNPC passes a local variable as its Type argument (e.g. SandShark variants selected by biome),
-            // map each recent `ldc.i4 <npcId>; stloc <local>` assignment at its own CFG site.
             var npcIdsAtIdx = new Dictionary<int, List<int>>(512);
             void AddEmitNpc(int idx, int id)
             {
@@ -656,12 +676,12 @@ public static partial class NpcSpawnAnalyzer
 
             if (npcIdsAtIdx.Count == 0) return 0;
 
-            // Discover all progression & gated biome flag tokens referenced in Terraria.NPC.SpawnNPC
-            List<CfgFlagSpec> flagSpecs = DiscoverMethodFlagSpecs(insns, module, Type.EmptyTypes, Type.EmptyTypes, includeZoneGetters: true);
+            List<CfgFlagSpec> flagSpecs = DiscoverMethodFlagSpecs(
+                insns, module, Type.EmptyTypes, Type.EmptyTypes,
+                includeZoneGetters: true, includeHelpers: false, ownerAssembly: null);
             Dictionary<int, int> localToFlagToken = DiscoverFlagCachedLocals(insns, flagSpecs);
 
-            // Baseline BFS with all flags enabled
-            HashSet<int> allReachable = RunFlagGatedCfgBfs(insns, offsetToIdx, npcIdsAtIdx, disabledTokens: null, localToFlagToken, inlineFlagTokenByIdx: null);
+            HashSet<int> allReachable = RunFlagGatedCfgBfs(insns, offsetToIdx, npcIdsAtIdx, null, localToFlagToken, null, null);
 
             void AddNpcGate(int npcId, string label, float estProg, Func<bool> eval)
             {
@@ -670,16 +690,9 @@ public static partial class NpcSpawnAnalyzer
                     GatesByNpc[npcId] = info = new SpawnGateInfo();
                     gatedCount++;
                 }
-                if (!info.GateLabels.Contains(label))
-                {
-                    info.GateLabels.Add(label);
-                    info.RequiredClauses.Add(new List<Func<bool>> { eval });
-                }
-                if (estProg > info.MinEstimatedProgression)
-                    info.MinEstimatedProgression = estProg;
+                AddSingleClause(info, label, eval, estProg);
             }
 
-            // Test each individual progression / biome flag
             HashSet<int> hardModeTokens = null;
             HashSet<int> remixTokens = null;
             foreach (CfgFlagSpec spec in flagSpecs)
@@ -688,10 +701,9 @@ public static partial class NpcSpawnAnalyzer
                 if (low.EndsWith(".hardmode")) hardModeTokens = spec.Tokens;
                 else if (low.EndsWith(".remixworld")) remixTokens = spec.Tokens;
 
-                // Skip non-progression world seeds unless paired below; evil exclusivity is handled by Bestiary biomes.
                 if (spec.EstProg <= 0f) continue;
 
-                HashSet<int> withoutFlag = RunFlagGatedCfgBfs(insns, offsetToIdx, npcIdsAtIdx, spec.Tokens, localToFlagToken, inlineFlagTokenByIdx: null);
+                HashSet<int> withoutFlag = RunFlagGatedCfgBfs(insns, offsetToIdx, npcIdsAtIdx, spec.Tokens, localToFlagToken, null, null);
                 foreach (int npcId in allReachable)
                 {
                     if (!withoutFlag.Contains(npcId))
@@ -699,14 +711,13 @@ public static partial class NpcSpawnAnalyzer
                 }
             }
 
-            // Combined Hardmode || RemixWorld test: catches enemies like Mimic and Ice Mimic that spawn
-            // in Hardmode on normal worlds and in Pre-Hardmode only on Remix/Zenith seeds.
+            // Combined Hardmode || RemixWorld test: catches Mimic and Ice Mimic.
             if (hardModeTokens != null && remixTokens != null)
             {
                 var combined = new HashSet<int>(hardModeTokens);
                 foreach (int tk in remixTokens) combined.Add(tk);
 
-                HashSet<int> withoutBoth = RunFlagGatedCfgBfs(insns, offsetToIdx, npcIdsAtIdx, combined, localToFlagToken, inlineFlagTokenByIdx: null);
+                HashSet<int> withoutBoth = RunFlagGatedCfgBfs(insns, offsetToIdx, npcIdsAtIdx, combined, localToFlagToken, null, null);
                 foreach (int npcId in allReachable)
                 {
                     if (!withoutBoth.Contains(npcId) && !GatesByNpc.ContainsKey(npcId))
@@ -714,7 +725,6 @@ public static partial class NpcSpawnAnalyzer
                 }
             }
 
-            // Record every vanilla NPC reachable in NPC.SpawnNPC with zero progression gates
             foreach (int npcId in allReachable)
             {
                 if (!GatesByNpc.ContainsKey(npcId))
@@ -726,50 +736,8 @@ public static partial class NpcSpawnAnalyzer
         return gatedCount;
     }
 
-    private static bool TryGetCondBranch(Instruction ins, out bool isBrFalse, out int targetOffset)
+    private static int ExtractConstantNpcTypeBeforeNewNpc(List<IlInstruction> insns, int callIdx)
     {
-        if (ins.Op == OpCodes.Brfalse || ins.Op == OpCodes.Brfalse_S)
-        {
-            isBrFalse = true;
-            targetOffset = ins.NextOffset + ins.IntOperand;
-            return true;
-        }
-        if (ins.Op == OpCodes.Brtrue || ins.Op == OpCodes.Brtrue_S)
-        {
-            isBrFalse = false;
-            targetOffset = ins.NextOffset + ins.IntOperand;
-            return true;
-        }
-        isBrFalse = false;
-        targetOffset = -1;
-        return false;
-    }
-
-    private static bool IsSimpleSinglePush(OpCode op) =>
-        op == OpCodes.Ldloc || op == OpCodes.Ldloc_S ||
-        op == OpCodes.Ldloc_0 || op == OpCodes.Ldloc_1 || op == OpCodes.Ldloc_2 || op == OpCodes.Ldloc_3 ||
-        op == OpCodes.Ldarg || op == OpCodes.Ldarg_S ||
-        op == OpCodes.Ldarg_0 || op == OpCodes.Ldarg_1 || op == OpCodes.Ldarg_2 || op == OpCodes.Ldarg_3 ||
-        op == OpCodes.Ldsfld;
-
-    private static int ResolveTargetIdx(Dictionary<int, int> offsetToIdx, int targetOffset, int maxCount)
-    {
-        return offsetToIdx.TryGetValue(targetOffset, out int idx) && idx >= 0 && idx < maxCount ? idx : -1;
-    }
-
-    private static void EnqueueIfUnvisited(int idx, bool[] visited, Queue<int> queue)
-    {
-        if (idx >= 0 && idx < visited.Length && !visited[idx])
-        {
-            visited[idx] = true;
-            queue.Enqueue(idx);
-        }
-    }
-
-    private static int ExtractConstantNpcTypeBeforeNewNpc(List<Instruction> insns, int callIdx)
-    {
-        // NPC.NewNPC(source, X, Y, Type, Start=0, ai0=0f, ai1=0f, ai2=0f, ai3=0f, Target=255)
-        // Walk back past trailing default arguments to find the constant Type integer.
         int start = Math.Max(0, callIdx - 14);
         for (int k = callIdx - 1; k >= start; k--)
         {
@@ -781,30 +749,11 @@ public static partial class NpcSpawnAnalyzer
         return 0;
     }
 
-    private static bool TryGetConstInt(Instruction ins, out int value)
-    {
-        OpCode op = ins.Op;
-        if (op == OpCodes.Ldc_I4 || op == OpCodes.Ldc_I4_S) { value = ins.IntOperand; return true; }
-        if (op == OpCodes.Ldc_I4_M1) { value = -1; return true; }
-        if (op == OpCodes.Ldc_I4_0) { value = 0; return true; }
-        if (op == OpCodes.Ldc_I4_1) { value = 1; return true; }
-        if (op == OpCodes.Ldc_I4_2) { value = 2; return true; }
-        if (op == OpCodes.Ldc_I4_3) { value = 3; return true; }
-        if (op == OpCodes.Ldc_I4_4) { value = 4; return true; }
-        if (op == OpCodes.Ldc_I4_5) { value = 5; return true; }
-        if (op == OpCodes.Ldc_I4_6) { value = 6; return true; }
-        if (op == OpCodes.Ldc_I4_7) { value = 7; return true; }
-        if (op == OpCodes.Ldc_I4_8) { value = 8; return true; }
-        value = 0;
-        return false;
-    }
-
     private static float EstimateFlagProgression(string label)
     {
         if (string.IsNullOrWhiteSpace(label)) return 0f;
         string s = label.ToLowerInvariant();
 
-        // Match BossDiscovery stages first so modded downed* flags map to their BossChecklist tier.
         string cleaned = s;
         int dot = cleaned.LastIndexOf('.');
         if (dot >= 0 && dot + 1 < cleaned.Length) cleaned = cleaned[(dot + 1)..];
@@ -823,7 +772,7 @@ public static partial class NpcSpawnAnalyzer
         }
 
         if (s.Contains("moonlord")) return 18f;
-        if (s.Contains("cultist") || s.Contains("tower")) return 16f;
+        if (s.Contains("cultist") || s.Contains("tower") || s.Contains("pillar")) return 16f;
         if (s.Contains("golem") || s.Contains("temple") || s.Contains("lihzhard")) return 13f;
         if (s.Contains("plant")) return 12f;
         if (s.Contains("mech")) return 9f;
@@ -834,94 +783,5 @@ public static partial class NpcSpawnAnalyzer
         if (s.Contains("boss1")) return 2f;
         if (s.Contains("slimeking")) return 1f;
         return 0f;
-    }
-
-    private static List<Instruction> DecodeInstructions(byte[] il)
-    {
-        var list = new List<Instruction>(il.Length / 2);
-        int i = 0;
-
-        while (i < il.Length)
-        {
-            int start = i;
-            byte b = il[i++];
-            OpCode op;
-            if (b == 0xFE)
-            {
-                if (i >= il.Length) break;
-                op = MultiByteOps[il[i++]];
-            }
-            else
-            {
-                op = SingleByteOps[b];
-            }
-
-            if (op.Size == 0 && b != 0x00)
-                break;
-
-            int intOp = 0;
-            float floatOp = 0f;
-            int[] switchTargets = null;
-
-            switch (op.OperandType)
-            {
-                case OperandType.InlineNone:
-                    break;
-                case OperandType.ShortInlineBrTarget:
-                case OperandType.ShortInlineI:
-                    if (i >= il.Length) return list;
-                    intOp = (sbyte)il[i++];
-                    break;
-                case OperandType.ShortInlineVar:
-                    if (i >= il.Length) return list;
-                    intOp = il[i++];
-                    break;
-                case OperandType.InlineVar:
-                    if (i + 2 > il.Length) return list;
-                    intOp = BitConverter.ToInt16(il, i);
-                    i += 2;
-                    break;
-                case OperandType.InlineBrTarget:
-                case OperandType.InlineI:
-                case OperandType.InlineField:
-                case OperandType.InlineMethod:
-                case OperandType.InlineSig:
-                case OperandType.InlineString:
-                case OperandType.InlineTok:
-                case OperandType.InlineType:
-                    if (i + 4 > il.Length) return list;
-                    intOp = BitConverter.ToInt32(il, i);
-                    i += 4;
-                    break;
-                case OperandType.ShortInlineR:
-                    if (i + 4 > il.Length) return list;
-                    floatOp = BitConverter.ToSingle(il, i);
-                    i += 4;
-                    break;
-                case OperandType.InlineI8:
-                case OperandType.InlineR:
-                    if (i + 8 > il.Length) return list;
-                    i += 8;
-                    break;
-                case OperandType.InlineSwitch:
-                    if (i + 4 > il.Length) return list;
-                    int count = BitConverter.ToInt32(il, i);
-                    i += 4;
-                    if (count < 0 || i + count * 4 > il.Length) return list;
-                    switchTargets = new int[count];
-                    for (int s = 0; s < count; s++)
-                    {
-                        switchTargets[s] = BitConverter.ToInt32(il, i);
-                        i += 4;
-                    }
-                    break;
-                default:
-                    return list;
-            }
-
-            list.Add(new Instruction(start, i, op, intOp, floatOp, switchTargets));
-        }
-
-        return list;
     }
 }
