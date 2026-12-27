@@ -119,7 +119,7 @@ public sealed partial class PlannerUIState
         if (mp.PinnedGrindIds.Count == 0)
         {
             DrawCleanTextCentered(sb,
-                "Grind Planner is empty.\nRight-click any item in Obtainable, click 'Pin Missing' on a Recipe,\nor click 'Pin Miss' on a Build to build a full farm & craft plan.",
+                "Grind Planner is empty.\nRight-click any item in Obtainable, click 'Pin Missing' on a Recipe,\nor click 'Pin Miss' on a Build to generate a farm & craft plan.",
                 view, pal.Muted, 0.82f);
             return;
         }
@@ -323,7 +323,7 @@ public sealed partial class PlannerUIState
                     y += 22;
                     foreach (MobFarmItem it in grp.Items)
                     {
-                        string rate = it.DropRate > 0f ? $"{it.DropRate * 100f:0.#}% drop" : "Guaranteed/Pool";
+                        string rate = it.DropRate > 0f ? $"{it.DropRate * 100f:0.#}% drop" : "Drop Pool";
                         ActionItemRow(it.ItemType, $"Need {it.DisplayName} x{it.CountNeeded}", rate, pal.Muted);
                         if (it.AlternateMobs.Count > 0)
                         {

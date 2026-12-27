@@ -601,8 +601,19 @@ public static partial class NpcSpawnAnalyzer
 
             Module module = spawnMethod.Module;
 
-            // Pre-identify every `call NPC.NewNPC(...)` AND `callvirt List<int>.Add(npcId)` (used by Underground Desert)
+            // Pre-identify every `call NPC.NewNPC(...)` AND `callvirt List<int>.Add(npcId)` (used by Underground Desert).
+            // When NewNPC passes a local variable as its Type argument (e.g. SandShark variants selected by biome),
+            // map each recent `ldc.i4 <npcId>; stloc <local>` assignment at its own CFG site.
             var npcIdsAtIdx = new Dictionary<int, List<int>>(512);
+            void AddEmitNpc(int idx, int id)
+            {
+                if (id == 0 || id < NPCID.NegativeIDCount || id >= NPCID.Count) return;
+                if (!npcIdsAtIdx.TryGetValue(idx, out List<int> list))
+                    npcIdsAtIdx[idx] = list = new List<int>(1);
+                if (!list.Contains(id))
+                    list.Add(id);
+            }
+
             for (int i = 0; i < insns.Count; i++)
             {
                 if (insns[i].Op != OpCodes.Call && insns[i].Op != OpCodes.Callvirt) continue;
@@ -611,15 +622,34 @@ public static partial class NpcSpawnAnalyzer
                     MethodBase mb = module.ResolveMethod(insns[i].IntOperand);
                     if (mb == null) continue;
 
-                    int npcType = 0;
                     if (mb.DeclaringType == typeof(NPC) && mb.Name == "NewNPC")
-                        npcType = ExtractConstantNpcTypeBeforeNewNpc(insns, i);
+                    {
+                        // Check local-variable Type arg at i-7 BEFORE walking backward for constants,
+                        // otherwise the tile-coord multiplier `ldc.i4.s 16` (y * 16) gets misread as an NPC ID.
+                        if (i >= 7 && TryGetLdlocIndex(insns[i - 7], out int typeLoc))
+                        {
+                            int lookStart = Math.Max(1, i - 64);
+                            for (int k = i - 8; k >= lookStart; k--)
+                            {
+                                if (TryGetStlocIndex(insns[k], out int stLoc) && stLoc == typeLoc &&
+                                    TryGetConstInt(insns[k - 1], out int assignedId))
+                                {
+                                    AddEmitNpc(k, assignedId);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            int npcType = ExtractConstantNpcTypeBeforeNewNpc(insns, i);
+                            if (npcType != 0)
+                                AddEmitNpc(i, npcType);
+                        }
+                    }
                     else if (mb.Name == "Add" && mb.DeclaringType == typeof(List<int>) && i > 0 &&
                              TryGetConstInt(insns[i - 1], out int listVal))
-                        npcType = listVal;
-
-                    if (npcType != 0 && npcType >= NPCID.NegativeIDCount && npcType < NPCID.Count)
-                        npcIdsAtIdx[i] = new List<int>(1) { npcType };
+                    {
+                        AddEmitNpc(i, listVal);
+                    }
                 }
                 catch { }
             }

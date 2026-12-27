@@ -1,0 +1,34 @@
+[h1]Progression Helper[/h1]
+
+Progression Helper is a client-side mod that shows what weapons, armor, accessories, potions, and upgrades you can earn right now in your world without spoiling undefeated bosses.
+
+Modded Terraria packs add thousands of items, custom classes, conditional shops, and multi-stage events. Wikis spoil later bosses, and recipe browsers list every item in the modpack even when you cannot obtain it yet. Progression Helper reads your live world state and filters the catalog to what is reachable at your current stage.
+
+[h2]Features[/h2]
+[list]
+[*][b]Spoiler-safe boss and event tracker.[/b] Lists bosses, mini-bosses, and events in order. Undefeated fights stay hidden as ??? while No Spoilers mode is active, and recurring events unlock higher-tier drops only when your world reaches them.
+[*][b]Live obtainable catalog.[/b] Filters weapons, armor, accessories, potions, tools, and materials to what is currently reachable through bosses, enemies, Town NPC shops, Traveling Merchant stock, fishing, Angler rewards, tree shaking, unlocked world chests, mining, crates, Shimmer, and crafting.
+[*][b]Class and weapon sub-type filters.[/b] Detects vanilla and modded classes automatically. Picking a class narrows the weapon type menu to match it (such as Minions, Whips, Sentries, and Active Summons for Summoner, or True Melee, Swords, Spears, Yoyos, Boomerangs, Flails, and Projectile Melee for Melee).
+[*][b]Owned item tracking.[/b] Scans your inventory, equipped gear, extra modded accessory slots, personal banks, Magic Storage, and base chests so you can see what you own and what is missing. Unlooted world chests do not count as owned.
+[*][b]Interactive acquisition graph.[/b] Opens a pan-and-zoom graph for any item showing crafting recipes, ingredients, mob drops with enemy sprites, Town NPC shops, loot bags, Shimmer transforms, and world tiles.
+[*][b]Grind planner and progression compass.[/b] Pin items to generate an Action Plan grouped by crafts, shop buys, mob farms, and raw materials. The Tools tab tracks your next boss gate, pickaxe and wings upgrades, permanent character upgrades, and custom JSON builds or themes.
+[/list]
+
+[h2]Optional Mod Support[/h2]
+No other mods are required. When installed, Progression Helper integrates with:
+[list]
+[*][b]Boss Checklist[/b] for boss and event order, icons, summon items, loot lists, and defeat tracking.
+[*][b]Magic Storage[/b] for live item counts across Magic Storage networks.
+[/list]
+
+[h2]Controls[/h2]
+[list]
+[*]Press [b]P[/b] (rebindable in Controls) or click the floating book button in your inventory to open the window.
+[*]Hold right-click on the floating book button to drag it anywhere on screen.
+[*]Press Escape or your Inventory key to close search focus, dropdowns, the acquisition graph, or the main window.
+[*]In the acquisition graph, drag to pan, scroll to zoom, double-click an item node to refocus the graph on it, and right-click an item node to pin or unpin it.
+[/list]
+
+[h2]Source Code and Bug Reports[/h2]
+Progression Helper is open source under the MIT License. Report bugs, request features, or report mod compatibility issues on GitHub:
+[url=https://github.com/x01Jin/ProgressionHelper]https://github.com/x01Jin/ProgressionHelper[/url]

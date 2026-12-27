@@ -30,7 +30,7 @@ jobs:
           errors = []
 
           # 1. Required root files
-          for rel in ["build.txt", "description.txt", "ProgressionHelper.csproj", "LICENSE", "README.md", "ARCHITECTURE.md", "CONTRIBUTING.md", "SECURITY.md"]:
+          for rel in ["build.txt", "description.txt", "description_workshop.txt", "changelog.txt", "ProgressionHelper.csproj", "LICENSE", "README.md", "ARCHITECTURE.md", "CONTRIBUTING.md", "SECURITY.md"]:
               if not (root / rel).is_file():
                   errors.append(f"Missing required file: {rel}")
 

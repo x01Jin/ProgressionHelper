@@ -43,6 +43,9 @@ public sealed class PlannerPlayer : ModPlayer
 
     public override void OnEnterWorld()
     {
+        if (Player.whoAmI != Main.myPlayer)
+            return;
+
         OwnershipScanner.Reset();
         OwnershipScanner.ScanIfStale(Player, 0, force: true);
         ProgressionGraph.RefreshLiveAvailability();
@@ -66,6 +69,9 @@ public sealed class PlannerPlayer : ModPlayer
 
     public override bool OnPickup(Item item)
     {
+        if (Player.whoAmI != Main.myPlayer)
+            return true;
+
         if (item != null && !item.IsAir && item.type > 0)
         {
             string fid = ProgressionGraph.GetFullId(item.type);

@@ -73,6 +73,8 @@ public sealed partial class PlannerUIState
         }
 
         Rectangle acqBtn = new(pinBtn.Right + 5, btnY, bw, 28);
+        if (acqBtn.Contains(mouse))
+            Main.hoverItemName = own.EverAcquired ? "Marked as ever acquired (click to clear)" : "Mark item as ever acquired";
         if (DrawIconButton(sb, acqBtn, PlannerIconId.Check, own.EverAcquired ? "Got" : "Got?", pal, own.EverAcquired ? pal.Owned : pal.Muted, mouse, leftClick))
         {
             bool a = mp.ToggleAcquired(node.FullId);
@@ -306,14 +308,15 @@ public sealed partial class PlannerUIState
                 y += 6;
                 DrawCleanText(sb, $"-- Crafting ({node.Recipes.Count}) --", new Vector2(detailRect.X + 4, y), pal.Accent, 0.78f);
 
-                // 1-click Pin Missing Ingredients button for primary recipe
+                // Pin missing ingredients for the primary recipe (honoring RecipeGroups like Any Wood / Any Iron Bar).
                 Rectangle pinMatsBtn = new(detailRect.Right - 108, y - 2, 102, 20);
-                if (DrawButton(sb, pinMatsBtn, "Pin Missing", pal, pal.Secondary, mouse, leftClick))
+                if (DrawButton(sb, pinMatsBtn, "Pin Missing", pal, pal.Secondary, mouse, leftClick && detailRect.Contains(mouse)))
                 {
                     int added = 0;
-                    foreach (var (ingType, reqStack) in node.Recipes[0].Ingredients)
+                    RecipeSourceInfo primaryRec = node.Recipes[0];
+                    foreach (var (ingType, reqStack) in primaryRec.Ingredients)
                     {
-                        if (OwnershipScanner.Get(ingType, mp).TotalOwnedNow < reqStack)
+                        if (ProgressionGraph.GetOwnedForIngredientOrGroup(ingType, primaryRec.AcceptedGroups, mp) < reqStack)
                         {
                             string fid = ProgressionGraph.GetFullId(ingType);
                             if (!string.IsNullOrEmpty(fid))
@@ -350,13 +353,13 @@ public sealed partial class PlannerUIState
                             if (leftClick) clickNavigateId = ingType;
                         }
 
-                        OwnershipInfo ingOwn = OwnershipScanner.Get(ingType, mp);
-                        Color cntCol = ingOwn.TotalOwnedNow >= reqStack ? pal.Owned
-                            : ingOwn.TotalOwnedNow > 0 ? pal.Accent : pal.Missing;
+                        int ownedCount = ProgressionGraph.GetOwnedForIngredientOrGroup(ingType, rec.AcceptedGroups, mp);
+                        Color cntCol = ownedCount >= reqStack ? pal.Owned
+                            : ownedCount > 0 ? pal.Accent : pal.Missing;
 
                         DrawItemIcon(sb, ingType, new Rectangle(row.X + 2, row.Y + 2, 20, 20));
                         DrawCleanText(sb, Truncate(Lang.GetItemNameValue(ingType), 20), new Vector2(row.X + 26, row.Y + 3), Color.White, 0.74f);
-                        string qty = $"{ingOwn.TotalOwnedNow}/{reqStack}";
+                        string qty = $"{ownedCount}/{reqStack}";
                         Vector2 qsz = FontAssets.MouseText.Value.MeasureString(qty) * 0.74f;
                         DrawCleanText(sb, qty, new Vector2(row.Right - qsz.X - 4, row.Y + 3), cntCol, 0.74f);
                         y += 25;

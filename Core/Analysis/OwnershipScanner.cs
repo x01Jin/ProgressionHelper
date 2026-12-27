@@ -139,7 +139,7 @@ public static class OwnershipScanner
 
     public static bool ScanIfStale(Player player, int lightIntervalTicks = 15, bool force = false)
     {
-        if (player == null || !player.active) return false;
+        if (player == null || !player.active || player.whoAmI != Main.myPlayer) return false;
         EnsureReflection();
 
         int now = (int)Main.GameUpdateCount;
@@ -205,7 +205,7 @@ public static class OwnershipScanner
             }
         }
 
-        // Equipped gear, loadouts, and extra modded accessory slots (e.g. WingSlotExtra)
+        // Equipped gear, loadouts, and extra modded accessory slots
         AddItems(player.armor, (o, s) => o.Equipped += s);
         AddItems(player.miscEquips, (o, s) => o.Equipped += s);
         if (player.Loadouts != null)
@@ -388,11 +388,15 @@ public static class OwnershipScanner
         }
         if (_teHeartType != null)
         {
-            foreach (TileEntity te in TileEntity.ByID.Values)
+            try
             {
-                if (te != null && _teHeartType.IsInstanceOfType(te))
-                    baseAnchors.Add((te.Position.X, te.Position.Y));
+                foreach (TileEntity te in TileEntity.ByID.Values)
+                {
+                    if (te != null && _teHeartType.IsInstanceOfType(te))
+                        baseAnchors.Add((te.Position.X, te.Position.Y));
+                }
             }
+            catch { }
         }
 
         for (int c = 0; c < Main.chest.Length; c++)
@@ -400,6 +404,7 @@ public static class OwnershipScanner
             Chest ch = Main.chest[c];
             if (ch?.item == null) continue;
             if (ch.x < 0 || ch.y < 0 || ch.x >= Main.maxTilesX || ch.y >= Main.maxTilesY) continue;
+            if (ch.x >= Main.tile.Width || ch.y >= Main.tile.Height) continue;
 
             // Never scan locked dungeon/biome/shadow chests
             if (Chest.IsLocked(ch.x, ch.y)) continue;

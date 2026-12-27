@@ -57,8 +57,8 @@ public static partial class ProgressionGraph
             }
         }
 
-        // Pass 0: Base live availability from downed boss drops, live non-boss drops (Bestiary + CanDrop),
-        // live Town NPC shops, user overrides, and natural world items (respecting pickaxe power, Hardmode, & World Evil).
+        // Seed base live availability from downed bosses, spawnable non-boss mobs, available shops,
+        // user overrides, and natural world sources (respecting pickaxe power, Hardmode, and World Evil).
         foreach (ItemNode node in AllNodes)
         {
             node.IsLiveObtainable = false;
@@ -212,7 +212,7 @@ public static partial class ProgressionGraph
                 int ownedNow = localModPlayer != null ? OwnershipScanner.Get(node.ItemType, localModPlayer).TotalOwnedNow : 0;
                 int chestCount = WorldSourceScanner.WorldChestItemCounts.TryGetValue(node.ItemType, out int cc) ? cc : 0;
 
-                if (node.IsFishingCrate && (hardMode || !node.IsHardmodeCrate))
+                if (node.IsFishingCrate && (hardMode || !node.IsHardmodeCrate) && IsTierGateMet(node.CrateStageRequirement))
                 {
                     node.IsLiveObtainable = true;
                     node.LiveMaxSupply = InfiniteSupply;
@@ -372,10 +372,12 @@ public static partial class ProgressionGraph
                     continue;
                 }
 
-                // Loot Bags / Crates / Grab Bags: bag must be live obtainable and every bag drop rule condition must pass live.
+                // Loot Bags / Crates / Grab Bags: bag must be live obtainable, meet any lockbox/crate tier requirement,
+                // and pass every bag drop rule condition live.
                 foreach (BagSourceInfo bagSrc in node.FromBags)
                 {
                     if (ItemsById.TryGetValue(bagSrc.BagItemType, out ItemNode bag) && bag.IsLiveObtainable &&
+                        IsTierGateMet(bag.CrateStageRequirement) &&
                         AreBagConditionsLiveMet(bagSrc, localPlayer))
                     {
                         int bagSupply = bag.LiveMaxSupply >= InfiniteSupply ? InfiniteSupply : Math.Max(1, bag.LiveMaxSupply);
@@ -1003,7 +1005,7 @@ public static partial class ProgressionGraph
 
             try
             {
-                // Pass A: probe with player's live state as-is
+                // Probe shop inventory with the player's current state first.
                 for (int i = 0; i < buf.Length; i++) buf[i].TurnToAir();
                 bool full = false;
                 shop.FillShop(buf, liveNpc, out full);
@@ -1084,7 +1086,7 @@ public static partial class ProgressionGraph
     private static bool IsBannerNpcKillableLive(int npcId, HashSet<string> downedKeys, float worldProg, bool hardMode)
     {
         if (npcId == 0) return false;
-        if (npcId > 0 && ContentSamples.NpcsByNetId != null &&
+        if (ContentSamples.NpcsByNetId != null &&
             ContentSamples.NpcsByNetId.TryGetValue(npcId, out NPC sample))
         {
             if (sample.townNPC)

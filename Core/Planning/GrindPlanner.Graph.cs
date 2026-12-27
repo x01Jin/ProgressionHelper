@@ -85,7 +85,7 @@ public static partial class GrindPlanner
             bool hasDirectNonCraftSource = isBaseResource || liveDrops.Count > 0 || liveShops.Count > 0 ||
                 WorldSourceScanner.WorldChestItems.Contains(itemType);
 
-            // Never chase reversible Wall<->Block, Ore<->Ore, Bar<->Bar, or Evil-Swap conversions,
+            // Skip reversible block, wall, ore, bar, and evil-material swaps.
             // Treat naturally harvestable raw terrain and ore blocks as leaf resources.
             RecipeSourceInfo bestRecipe = (node == null || isBaseResource)
                 ? null

@@ -7,9 +7,9 @@ Progression Helper splits game-state analysis (`Core/`) from UI drawing and inpu
 ### Root
 
 - `ProgressionHelper.cs` registers the mod entrypoint, toggle keybind, and static `Unload()` cleanup.
-- `build.txt`, `description.txt`, and `ProgressionHelper.csproj` define mod metadata and MSBuild target resolution.
+- `build.txt`, `description.txt`, `description_workshop.txt`, `changelog.txt`, and `ProgressionHelper.csproj` define mod metadata, Workshop text, and MSBuild target resolution.
 - `Localization/en-US_Mods.ProgressionHelper.hjson` holds keybind and ModConfig strings.
-- `Assets/` holds pixel-art sprites (`PanelFrame`, `SlotFrame`, `Icons`, `ModIconSmall`, `AnimatedBook`) loaded asynchronously by `PlannerAssets`.
+- `Assets/` holds pixel-art sprites (`PanelFrame`, `SlotFrame`, `Icons`, `ModIconSmall`, `AnimatedBook`, `ModListJacket`, `CompassRose`) loaded asynchronously by `PlannerAssets`.
 
 ### Core (`ProgressionHelper.Core`)
 
@@ -48,7 +48,7 @@ Progression Helper splits game-state analysis (`Core/`) from UI drawing and inpu
 
 - `PlannerSystem.cs` handles `PostSetupContent`, `PostAddRecipes`, world load/unload, UI layer insertion, Escape/Inventory key closing, and `PlannerChestTracker` (`GlobalTile`).
 - `PlannerAssets.cs` loads textures asynchronously and releases them on unload.
-- `ModListJacket.cs` hooks `UIModItem` through `MonoModHooks` to draw the animated Midnight Gold mod card and floating book icon in tModLoader's Mods List.
+- `ModListJacket.cs` hooks `UIPanel.DrawSelf` and `UIModItem.Draw` through `MonoModHooks` to draw the animated Midnight Gold mod card and floating book icon in tModLoader's Mods List.
 - `PlannerUI.cs` owns `PlannerUIState` lifecycle, the floating book button, top bar, boss timeline, and shared drawing helpers.
 - `PlannerUI.Obtainable.cs` drives the class, sub-type, and source filter pipeline, search, sorting, and virtualized item grid.
 - `PlannerUI.Builds.cs` draws the build browser and inline build editor.

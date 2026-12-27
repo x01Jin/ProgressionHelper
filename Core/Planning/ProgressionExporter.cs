@@ -107,19 +107,11 @@ public static class ProgressionExporter
 
         var sb = new StringBuilder(10240);
 
-        sb.AppendLine("# Terraria (tModLoader) Progression & Loadout Brief");
+        sb.AppendLine("# Terraria Progression Summary");
         sb.AppendLine();
-        sb.AppendLine("Live engine-verified snapshot of world progression, installed modpack versions, equipped gear, owned storage highlights, and currently obtainable items.");
-        sb.AppendLine();
-
-        sb.AppendLine("## Constraints");
-        if (spoilerSafe)
-            sb.AppendLine("- Strict no spoilers: do not name, hint at, or recommend items, bosses, events, or mechanics from any undefeated boss, undefeated event, or future stage (including Hardmode if Hardmode is No).");
-        else
-            sb.AppendLine("- Spoilers are enabled, but separate what is obtainable right now from future goals.");
-        sb.AppendLine("- Verify exact modded weapon scaling, armor set bonuses, whip/minion/stealth mechanics, and buff interactions against official mod wikis for the mod versions listed below.");
-        sb.AppendLine("- Anchor every recommendation to items verified as live-obtainable below. Do not invent items or assume unverified recipes.");
-        sb.AppendLine("- Prioritize concrete power gains versus grind time.");
+        sb.AppendLine(spoilerSafe
+            ? "Spoiler-safe snapshot of world progression, installed mods, equipped gear, storage highlights, and currently obtainable items. Undefeated stages are hidden."
+            : "Snapshot of world progression, installed mods, equipped gear, storage highlights, and currently obtainable items.");
         sb.AppendLine();
 
         // World and modpack state
@@ -307,14 +299,6 @@ public static class ProgressionExporter
                 n => $"{n.DisplayName} ({n.ModName}, {n.PickPower}% pick) | {n.LiveReason}");
         }
 
-        // Review checklist
-        sb.AppendLine("## 7. Loadout & Progression Review Goals");
-        sb.AppendLine("Compare the equipped loadout and owned storage above against the verified live-obtainable pool, check modpack wiki details where helpful, and outline:");
-        sb.AppendLine("1. **Best-in-Slot Loadout Right Now**: Primary and support weapons (including whip/minion/sentry splits where applicable), full armor set, accessories (including extra wing/mod slots and ideal reforges), and combat potion/food stack.");
-        sb.AppendLine("2. **Top 5 Prioritized Grind Tasks**: Ranked by power gain vs effort, with exact mobs, bosses, Town NPCs, or recipes to target.");
-        sb.AppendLine("3. **Missing Permanent Upgrades & Boss Prep**: Which missing permanent upgrades and arena stations should be completed before the next progression gate.");
-        sb.AppendLine("4. **Cross-Mod Synergies**: High-value interactions between the active mods listed above at this exact tier.");
-
         return new ExportReport
         {
             Markdown = sb.ToString(),
@@ -388,7 +372,14 @@ public static class ProgressionExporter
 
     private static string FormatEquippedItem(Item it)
     {
-        string prefix = it.prefix > 0 && it.prefix < Lang.prefix.Length ? Lang.prefix[it.prefix].Value : "";
+        string prefix = "";
+        if (it.prefix > 0)
+        {
+            if (it.prefix < Lang.prefix.Length)
+                prefix = Lang.prefix[it.prefix].Value;
+            else
+                prefix = PrefixLoader.GetPrefix(it.prefix)?.DisplayName.Value ?? "";
+        }
         string full = ProgressionGraph.GetFullId(it.type);
         return string.IsNullOrWhiteSpace(prefix) ? $"{it.Name} ({full})" : $"{prefix} {it.Name} ({full})";
     }

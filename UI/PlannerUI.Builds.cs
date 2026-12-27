@@ -184,9 +184,11 @@ public sealed partial class PlannerUIState
                     DrawBorder(sb, readyBar, readyCol);
                     DrawCleanTextCentered(sb, $"{ownedCount}/{totalCount}", readyBar, Color.White, 0.72f);
 
+                    bool inViewClick = leftClick && view.Contains(mouse);
+                    string buildKey = !string.IsNullOrEmpty(b.FilePath) ? b.FilePath : b.Id;
                     Rectangle delBtn = new(card.Right - 32, card.Y + 6, 26, 26);
-                    bool confirmDel = _pendingDeleteBuildId == b.Id && _pendingDeleteTicks > 0;
-                    if (DrawIconOnlyButton(sb, delBtn, PlannerIconId.Trash, pal, confirmDel ? pal.Missing : pal.Muted, mouse, leftClick))
+                    bool confirmDel = !string.IsNullOrEmpty(buildKey) && _pendingDeleteBuildId == buildKey && _pendingDeleteTicks > 0;
+                    if (DrawIconOnlyButton(sb, delBtn, PlannerIconId.Trash, pal, confirmDel ? pal.Missing : pal.Muted, mouse, inViewClick))
                     {
                         if (confirmDel)
                         {
@@ -198,14 +200,14 @@ public sealed partial class PlannerUIState
                         }
                         else
                         {
-                            _pendingDeleteBuildId = b.Id;
+                            _pendingDeleteBuildId = buildKey;
                             _pendingDeleteTicks = 180;
                             ShowToast("Click Trash again to confirm delete");
                         }
                     }
 
                     Rectangle pinMissBtn = new(delBtn.X - 76, card.Y + 6, 70, 26);
-                    if (DrawButton(sb, pinMissBtn, "Pin Miss", pal, pal.Secondary, mouse, leftClick))
+                    if (DrawButton(sb, pinMissBtn, "Pin Miss", pal, pal.Secondary, mouse, inViewClick))
                     {
                         int pinned = 0;
                         foreach (string fid in b.AllItemIds())
@@ -223,14 +225,14 @@ public sealed partial class PlannerUIState
                     }
 
                     Rectangle editBtn = new(pinMissBtn.X - 52, card.Y + 6, 46, 26);
-                    if (DrawButton(sb, editBtn, isEditing ? "Stop" : "Edit", pal, isEditing ? pal.Owned : pal.Accent, mouse, leftClick))
+                    if (DrawButton(sb, editBtn, isEditing ? "Stop" : "Edit", pal, isEditing ? pal.Owned : pal.Accent, mouse, inViewClick))
                     {
                         _activeEditBuild = isEditing ? null : b;
                         ShowToast(isEditing ? "Finished editing build" : $"Editing '{b.Name}': select items and click '+ Build'");
                     }
 
                     Rectangle favBtn = new(editBtn.X - 30, card.Y + 6, 26, 26);
-                    if (DrawIconOnlyButton(sb, favBtn, PlannerIconId.Star, pal, b.Favorite ? pal.Accent : pal.Muted, mouse, leftClick))
+                    if (DrawIconOnlyButton(sb, favBtn, PlannerIconId.Star, pal, b.Favorite ? pal.Accent : pal.Muted, mouse, inViewClick))
                     {
                         BuildStore.ToggleFavorite(b);
                         ShowToast(b.Favorite ? $"Favorited '{b.Name}'" : $"Unfavorited '{b.Name}'");
