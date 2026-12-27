@@ -507,9 +507,9 @@ public static partial class NpcSpawnAnalyzer
         foreach (CfgFlagSpec s in flagSpecs)
             foreach (int tk in s.Tokens) allFlagTokens.Add(tk);
 
-        // Track locals initialized from a discovered flag whose only other writes (if any) are `false` (ldc.i4.0).
-        // Whenever the source flag is false, such locals are guaranteed false everywhere in the method
-        // (e.g. FishingCheck_RollItemDrop caches ZoneCorrupt/ZoneCrimson in loc.0/loc.1 and clears them with ldc.i4.0).
+        // Track locals initialized from a discovered flag whose only other writes (if any) are false (ldc.i4.0).
+        // Whenever the source flag is false, those locals are always false throughout the method
+        // (for example, FishingCheck_RollItemDrop caches ZoneCorrupt/ZoneCrimson in locals and clears them with ldc.i4.0).
         var nonZeroNonFlagWrite = new HashSet<int>();
         var flagWriteCount = new Dictionary<int, int>();
         var candidate = new Dictionary<int, int>();
@@ -646,6 +646,32 @@ public static partial class NpcSpawnAnalyzer
                         int next = isPostAndBrFalse ? ResolveTargetIdx(offsetToIdx, postAndTarget, insns.Count) : c + 2;
                         EnqueueIfUnvisited(next, visited, queue);
                         continue;
+                    }
+                    // Handle negated flag patterns (`!flag`, `(!flag | other)`, `(other | !flag)`),
+                    // such as `ldsfld Main.hardMode; ldc.i4.0; ceq; ldloc other; or; brtrue -> skip`.
+                    if (cur.Op != OpCodes.Ldc_I4_0 &&
+                        c + 2 < insns.Count && insns[c].Op == OpCodes.Ldc_I4_0 && insns[c + 1].Op == OpCodes.Ceq)
+                    {
+                        if (TryGetCondBranch(insns[c + 2], out bool isNegBrFalse, out int negTarget))
+                        {
+                            int next = isNegBrFalse ? c + 3 : ResolveTargetIdx(offsetToIdx, negTarget, insns.Count);
+                            EnqueueIfUnvisited(next, visited, queue);
+                            continue;
+                        }
+                        if (c + 4 < insns.Count && IsSimpleSinglePush(insns[c + 2].Op) && insns[c + 3].Op == OpCodes.Or &&
+                            TryGetCondBranch(insns[c + 4], out bool isOrBrFalse, out int orTarget))
+                        {
+                            int next = isOrBrFalse ? c + 5 : ResolveTargetIdx(offsetToIdx, orTarget, insns.Count);
+                            EnqueueIfUnvisited(next, visited, queue);
+                            continue;
+                        }
+                        if (c + 3 < insns.Count && insns[c + 2].Op == OpCodes.Or &&
+                            TryGetCondBranch(insns[c + 3], out bool isPostOrBrFalse, out int postOrTarget))
+                        {
+                            int next = isPostOrBrFalse ? c + 4 : ResolveTargetIdx(offsetToIdx, postOrTarget, insns.Count);
+                            EnqueueIfUnvisited(next, visited, queue);
+                            continue;
+                        }
                     }
                 }
             }
@@ -1014,7 +1040,7 @@ public static partial class NpcSpawnAnalyzer
         Type[] methodArgs,
         Dictionary<int, List<int>> map)
     {
-        // Pattern A: RuntimeHelpers.InitializeArray(new T[N], ldtoken field)
+        // Static blob initialization via RuntimeHelpers.InitializeArray(new T[N], ldtoken field).
         for (int k = callIdx - 1; k >= Math.Max(2, callIdx - 8); k--)
         {
             if (insns[k].Op == OpCodes.Call)

@@ -11,11 +11,9 @@ using Terraria.UI;
 namespace ProgressionHelper.UI;
 
 /// <summary>
-/// Renders a fluid, continuously looping animated Midnight Gold mod jacket for Progression Helper
-/// inside tModLoader's Mods List: scrolling parallax mountain silhouettes, drifting blueprint grid,
-/// two-depth twinkling starfield, live flowing constellation lines with arc-length golden comet,
-/// dual-layer rotating Compass Rose (placed cleanly left of Config/Info buttons), rising wisps,
-/// and the animated floating book icon.
+/// Hooks UIPanel.DrawSelf and UIModItem.Draw to render Progression Helper's animated Midnight Gold
+/// card and floating book icon inside tModLoader's Mods List. Uses IsInstanceOfType on UIModItem
+/// so it remains compatible with UI-overhaul mods that subclass UIModItem.
 /// </summary>
 public static class ModListJacket
 {
@@ -46,8 +44,8 @@ public static class ModListJacket
     private static readonly Color StarCore = new(255, 246, 204);
     private static readonly Color StarArm = new(116, 192, 255);
 
-    // Constellation polyline positioned in the unobstructed center-right stage (x = 96..158 in 240x46 space),
-    // cleanly right of "Enabled" (~38%) and well left of Config / Info / Folder buttons (~76%..98%).
+    // Constellation polyline sits in the open middle-right band (x = 96..158 in 240x46 space),
+    // to the right of the Enabled toggle (~38%) and left of the Config, Info, and Folder buttons (~76%..98%).
     private const float CompassLogicalX = 158f;
     private const float CompassLogicalY = 24f;
 
@@ -240,22 +238,13 @@ public static class ModListJacket
             sb.Draw(px, new Rectangle(inner.X, inner.Y + h2, inner.Width, inner.Height - h2), BgBot);
         }
 
-        // Layer 1: Scrolling blueprint lattice + two-depth parallax twinkling starfield
         DrawParallaxSky(sb, px, inner, t, hoverEase);
-
-        // Layer 2: Seamlessly looping two-depth parallax mountain silhouettes along bottom horizon
         DrawScrollingMountains(sb, px, inner, t);
-
-        // Layer 3: Live animated constellation circuit lines (marching mana pulses + arc-length comet + node blooms)
         DrawAnimatedConstellation(sb, px, r, t, hoverEase);
-
-        // Layer 4: Dual-layer 60 FPS rotating gilded Compass Rose + breathing emerald core + arrival ripple
         DrawRotatingCompassRose(sb, px, r, t, hoverEase);
-
-        // Layer 5: Curved floating emerald & gold magic wisps
         DrawFloatingWisps(sb, px, inner, t, hoverEase);
 
-        // Layer 6: Smooth diagonal hover sheen + beveled gold border (drawn last so nothing overlaps frame)
+        // Hover sheen and outer gold border render last so animated elements stay inside the frame.
         if (hoverEase > 0.02f)
         {
             float sweep = (t * 1.1f) % 2.4f;
@@ -325,7 +314,7 @@ public static class ModListJacket
 
     private static void DrawScrollingMountains(SpriteBatch sb, Texture2D px, Rectangle inner, float t)
     {
-        // Pixel-stepped seamless harmonic silhouettes scrolling continuously at two parallax speeds
+        // Two-depth scrolling horizon silhouettes.
         const int colStep = 4;
         float farScroll = t * 6f;
         float nearScroll = t * 13f;
@@ -353,7 +342,7 @@ public static class ModListJacket
         int MapX(float lx) => r.X + (int)(lx / 240f * r.Width);
         int MapY(float ly) => r.Y + (int)(ly / 46f * r.Height);
 
-        // 1. Draw crisp live orthogonal constellation track
+        // Orthogonal constellation track.
         Color trackCol = new(WireBase.R, WireBase.G, WireBase.B, (int)MathHelper.Lerp(155f, 215f, hoverEase));
         for (int i = 1; i < WirePoints.Length; i++)
         {
@@ -367,7 +356,7 @@ public static class ModListJacket
                 sb.Draw(px, new Rectangle(Math.Min(x0, x1), y0 - 1, Math.Abs(x1 - x0) + 2, 2), trackCol);
         }
 
-        // 2. Continuously flowing luminous mana dashes marching along the wire into the compass
+        // Marching pulses along the wire toward the compass.
         float flowShift = (t * 0.34f) % 1f;
         const int dashCount = 6;
         for (int d = 0; d < dashCount; d++)
@@ -380,11 +369,11 @@ public static class ModListJacket
             sb.Draw(px, new Rectangle(dx - 1, dy - 1, 3, 3), new Color(StarArm.R, StarArm.G, StarArm.B, da));
         }
 
-        // 3. Synchronized 3.0s loop: smooth golden comet travels along the arc-length polyline into the compass
+        // 3.0s arc-length comet traveling along the wire into the compass.
         float cycle = (t / 3.0f) % 1.0f;
         float headFrac = Math.Min(1f, cycle / 0.78f);
 
-        // 4. Draw 3 emerald milestone diamond sockets that bloom smoothly when the comet passes through them
+        // Milestone diamond nodes that brighten when the comet passes them.
         for (int i = 0; i < NodePositions.Length; i++)
         {
             float dist = Math.Abs(headFrac - NodeArcFracs[i]);
@@ -395,7 +384,6 @@ public static class ModListJacket
             int nx = MapX(NodePositions[i].X);
             int ny = MapY(NodePositions[i].Y);
 
-            // Soft expanding glow halo on comet pass
             if (hit > 0.05f)
             {
                 int halo = 9 + (int)(hit * 6f);
@@ -403,13 +391,12 @@ public static class ModListJacket
                     new Color(EmeraldHi.R, EmeraldHi.G, EmeraldHi.B, (int)(hit * 105)));
             }
 
-            // Crisp emerald diamond node
             sb.Draw(px, new Rectangle(nx - 4, ny - 4, 8, 8), Outline);
             sb.Draw(px, new Rectangle(nx - 3, ny - 3, 6, 6), new Color(EmeraldMid.R, EmeraldMid.G, EmeraldMid.B, (int)(175 + 80 * intensity)));
             sb.Draw(px, new Rectangle(nx - 1, ny - 1, 2, 2), new Color(235, 255, 245, (int)(195 + 60 * intensity)));
         }
 
-        // 5. 10-segment tapered golden-emerald comet gliding continuously along the wire
+        // Tapered 10-segment comet head and trail.
         if (cycle < 0.88f)
         {
             float fadeOut = cycle > 0.78f ? 1f - (cycle - 0.78f) / 0.10f : 1f;
@@ -458,7 +445,7 @@ public static class ModListJacket
             float baseScale = (r.Height * 0.70f) / 64f;
             Vector2 origin = new(32f, 32f);
 
-            // Tile 2: Concentric soft circular emerald glow disc pulsing smoothly behind the compass
+            // Tile 2: radial emerald glow disc behind the compass.
             if (compass.Width >= 192)
             {
                 Rectangle glowSrc = new(128, 0, 64, 64);
@@ -467,7 +454,7 @@ public static class ModListJacket
                 sb.Draw(compass, center, glowSrc, Color.White * glowOpacity, 0f, origin, glowScale, SpriteEffects.None, 0f);
             }
 
-            // Tile 3: Concentric circular emerald-mint pulse ring expanding smoothly outward on comet arrival
+            // Tile 3: circular arrival ring expanding outward when the comet hits the compass.
             if (compass.Width >= 256 && cycle >= 0.74f)
             {
                 float ru = (cycle - 0.74f) / 0.26f;
@@ -478,12 +465,12 @@ public static class ModListJacket
                 sb.Draw(compass, center, pulseSrc, Color.White * ringAlpha, 0f, origin, ringScale, SpriteEffects.None, 0f);
             }
 
-            // Tile 0: Outer gilded dial ring rotating smoothly at 60 FPS
+            // Tile 0: outer gold ring rotating clockwise.
             Rectangle ringSrc = new(0, 0, 64, 64);
             Color ringTint = Color.Lerp(new Color(238, 238, 248), Color.White, hoverEase);
             sb.Draw(compass, center, ringSrc, ringTint, _ringAngle, origin, baseScale, SpriteEffects.None, 0f);
 
-            // Tile 1: 8-point gilded star + faceted emerald crystal oscillating smoothly on the 3.0s harmonic
+            // Tile 1: 8-point star and emerald core oscillating on the 3.0s cycle.
             float needleAngle = (float)Math.Sin(t * (MathHelper.TwoPi / 3.0f)) * 0.22f
                               + (float)Math.Sin(t * (MathHelper.TwoPi / 6.0f)) * 0.10f;
             Rectangle starSrc = new(64, 0, 64, 64);
@@ -563,7 +550,7 @@ public static class ModListJacket
         sb.Draw(px, new Rectangle(inner.X, inner.Y + h1, inner.Width, h2 - h1), BgMid);
         sb.Draw(px, new Rectangle(inner.X, inner.Y + h2, inner.Width, inner.Height - h2), BgBot);
 
-        // Smooth ease-in/ease-out levitation synchronized to 3.0s loop + coupled floor shadow
+        // Vertical bob synchronized to the 3.0s loop with a shrinking floor shadow.
         float bob = (float)Math.Sin(t * (MathHelper.TwoPi / 3.0f));
         int liftPx = (int)Math.Round((bob + 1f) * 2.0f);
         int shW = Math.Max(16, (int)(inner.Width * (0.48f - liftPx * 0.035f)));
@@ -571,7 +558,7 @@ public static class ModListJacket
         int shY = inner.Bottom - 7;
         sb.Draw(px, new Rectangle(shX, shY, shW, 3), new Color(10, 14, 28, Math.Max(65, 165 - liftPx * 20)));
 
-        // Uninterrupted 8-frame zero-kink silk pendulum loop
+        // 8-frame ribbon sway loop.
         int frameCount = Math.Max(1, bookSheet.Width / 36);
         int frameIdx = (int)(t * 4.5f) % Math.Min(8, frameCount);
 

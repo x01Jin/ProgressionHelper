@@ -70,7 +70,18 @@ public enum SourceFilterMode
 
 public sealed partial class PlannerUIState : UIState
 {
-    private static readonly RasterizerState ScissorRasterizer = new() { ScissorTestEnable = true };
+    private static RasterizerState _scissorRasterizer;
+    private static string _cachedVersionLabel;
+
+    private static RasterizerState GetScissorRasterizer() =>
+        _scissorRasterizer ??= new RasterizerState { ScissorTestEnable = true };
+
+    public static void UnloadStatic()
+    {
+        _scissorRasterizer?.Dispose();
+        _scissorRasterizer = null;
+        _cachedVersionLabel = null;
+    }
 
     private PlannerTab _activeTab = PlannerTab.Obtainable;
     private StageScopeMode _scopeMode = StageScopeMode.UnlockedNow;
@@ -228,6 +239,21 @@ public sealed partial class PlannerUIState : UIState
         _cachedCompass = null;
     }
 
+    public void OnWorldUnloaded()
+    {
+        ClearTextFocus();
+        _activeEditBuild = null;
+        _pendingDeleteBuildId = "";
+        _pendingDeleteTicks = 0;
+        _itemHistory.Clear();
+        _selectedItemType = 0;
+        _stateLoadedForWorld = false;
+        _cachedCompass = null;
+        InvalidateGrindCache();
+        _filteredItems.Clear();
+        _dirty = true;
+    }
+
     public void ClearTextFocus()
     {
         _searchFocused = false;
@@ -358,7 +384,7 @@ public sealed partial class PlannerUIState : UIState
             }
         }
 
-        // Idle bob and continuous 8-frame travelling-wave ribbon loop (never snaps on hover)
+        // Idle bob and 8-frame ribbon loop (frame index runs continuously so hover never snaps).
         float time = Main.GlobalTimeWrappedHourly;
         float bobY = _isDraggingEntryBtn ? 0f : (float)Math.Sin(time * 2.6f) * 2.2f;
         float hoverLift = hover && !_isDraggingEntryBtn ? -2f : 0f;
@@ -406,8 +432,8 @@ public sealed partial class PlannerUIState : UIState
 
         if (_searchFocused)
         {
-            // Keep PlayerInput.WritingText = true in Update so WASD/hotkeys don't move the player while typing;
-            // Actual Main.GetInputText() runs in DrawSelf as required by Terraria's TextInput lifecycle.
+            // Keep PlayerInput.WritingText = true in Update so WASD/hotkeys do not move the player while typing;
+            // Main.GetInputText() runs in DrawSelf to match Terraria's text input lifecycle.
             PlayerInput.WritingText = true;
             if (escJustPressed || Main.keyState.IsKeyDown(Keys.Enter))
             {
@@ -495,24 +521,22 @@ public sealed partial class PlannerUIState : UIState
 
         Rectangle win = new(winX, winY, winW, winH);
 
-        // Full modal input isolation: block all world clicks, item swings, and hotbar scrolls while open
+        // Block world clicks, item swings, and hotbar scrolls while the window is open.
         player.mouseInterface = true;
         PlayerInput.LockVanillaMouseScroll("ProgressionHelper/MainUI");
         Main.mouseLeft = false;
         Main.mouseRight = false;
 
-        // Dedicated Menu dimmed fullscreen backdrop (like Boss Checklist / Terraria Bestiary)
+        // Dimmed backdrop in Dedicated Menu Mode.
         if (PlannerConfig.Instance?.DedicatedMenuMode ?? true)
         {
             DrawSolidRect(sb, new Rectangle(0, 0, Main.screenWidth, Main.screenHeight), new Color(4, 6, 12, 165));
         }
 
-        // Subtle drop shadow behind main menu frame
         DrawSolidRect(sb, new Rectangle(win.X + 4, win.Y + 4, win.Width, win.Height), new Color(0, 0, 0, 120));
 
         DrawFramedBox(sb, win, pal.BgDark, pal.Border, useSlotFrame: false);
 
-        // Header bar (44px) with dynamic text measurement to prevent overlap.
         Rectangle header = new(win.X + 8, win.Y + 8, win.Width - 16, 44);
         DrawFramedBox(sb, header, pal.PanelBg, pal.Border, useSlotFrame: false);
 
@@ -524,8 +548,11 @@ public sealed partial class PlannerUIState : UIState
         Vector2 titleSz = FontAssets.MouseText.Value.MeasureString(titleText) * 0.94f;
         DrawTitleText(sb, titleText, new Vector2(header.X + 46, header.Y + 11), pal.Accent, 0.94f);
 
+        _cachedVersionLabel ??= ProgressionHelper.Instance?.Version is Version ver
+            ? $"v{ver.Major}.{ver.Minor}"
+            : "v0.2";
         int verX = header.X + 46 + (int)titleSz.X + 8;
-        DrawCleanText(sb, "v0.2", new Vector2(verX, header.Y + 15), pal.Muted, 0.76f);
+        DrawCleanText(sb, _cachedVersionLabel, new Vector2(verX, header.Y + 15), pal.Muted, 0.76f);
 
         // Position top tabs after the version label.
         int tabX = verX + 44;
@@ -1006,7 +1033,7 @@ public sealed partial class PlannerUIState : UIState
         Rectangle prev = sb.GraphicsDevice.ScissorRectangle;
         sb.GraphicsDevice.ScissorRectangle = scissor;
         // LinearClamp preserves smooth scaled typography (PointClamp drops strokes on bitmap fonts).
-        sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, DepthStencilState.None, ScissorRasterizer, null, uiMatrix);
+        sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, DepthStencilState.None, GetScissorRasterizer(), null, uiMatrix);
 
         try { drawAction(); }
         finally

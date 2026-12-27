@@ -47,12 +47,12 @@ Configs: {
 
 		InventoryButtonX: {
 			Label: Toggle Button X (-1 = Auto)
-			Tooltip: Horizontal screen position for the floating toggle button (-1 places it in the bottom-right corner).
+			Tooltip: Horizontal screen position for the floating toggle button (-1 uses the default position).
 		}
 
 		InventoryButtonY: {
 			Label: Toggle Button Y (-1 = Auto)
-			Tooltip: Vertical screen position for the floating toggle button (-1 places it in the bottom-right corner).
+			Tooltip: Vertical screen position for the floating toggle button (-1 uses the default position).
 		}
 
 		DefaultNoSpoilers: {
@@ -84,8 +84,8 @@ Configs: {
 			Tooltip: ""
 		}
 
-		CalamityCrimson: {
-			Label: Calamity Crimson
+		CrimsonEmber: {
+			Label: Crimson Ember
 			Tooltip: ""
 		}
 

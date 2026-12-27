@@ -23,7 +23,7 @@ public sealed class PlannerChestTracker : GlobalTile
             if (chestIdx < 0) chestIdx = Chest.FindChest(i - 1, j);
             if (chestIdx < 0) chestIdx = Chest.FindChest(i, j - 1);
             if (chestIdx < 0) chestIdx = Chest.FindChest(i - 1, j - 1);
-            if (chestIdx >= 0 && Main.chest[chestIdx] != null)
+            if (chestIdx >= 0 && Main.chest != null && chestIdx < Main.chest.Length && Main.chest[chestIdx] != null)
                 OwnershipScanner.RegisterPlayerChest(Main.chest[chestIdx].x, Main.chest[chestIdx].y);
             else
                 OwnershipScanner.RegisterPlayerChest(i, j);
@@ -53,18 +53,19 @@ public sealed class PlannerSystem : ModSystem
 
     public override void Unload()
     {
+        PlannerUIState.UnloadStatic();
         _ui = null;
         _state = null;
         Instance = null;
     }
 
-    // Phase 1: Register with BossChecklist BEFORE AddRecipes
+    // Register with BossChecklist before AddRecipes so it populates boss metadata for us.
     public override void PostSetupContent()
     {
         BossDiscovery.RegisterWithBossChecklist(Mod);
     }
 
-    // Phase 2: Consume fully populated BossChecklist entries + finalized recipes/shops from ALL mods
+    // Read finalized BossChecklist entries, recipes, and shops across all loaded mods.
     public override void PostAddRecipes()
     {
         BossDiscovery.FinalizeDiscovery(Mod);
@@ -74,7 +75,7 @@ public sealed class PlannerSystem : ModSystem
 
     public void ToggleUI()
     {
-        if (Main.dedServ || _ui == null) return;
+        if (Main.dedServ || Main.gameMenu || _ui == null || Main.LocalPlayer == null || !Main.LocalPlayer.active) return;
         if (IsOpen && _state != null && _state.IsSearchFocused) return;
 
         IsOpen = !IsOpen;
@@ -115,6 +116,8 @@ public sealed class PlannerSystem : ModSystem
 
     public override void OnWorldUnload()
     {
+        CloseUI();
+        _state?.OnWorldUnloaded();
         ProgressionGraph.ClearDynamicShopEntries();
         WorldSourceScanner.ResetWorld();
         OwnershipScanner.ResetWorldChests();
@@ -145,7 +148,7 @@ public sealed class PlannerSystem : ModSystem
 
     public override void PostUpdatePlayers()
     {
-        if (Main.dedServ) return;
+        if (Main.dedServ || Main.gameMenu || Main.chest == null) return;
         Player p = Main.LocalPlayer;
         if (p != null && p.active && p.chest >= 0 && p.chest < Main.chest.Length)
         {

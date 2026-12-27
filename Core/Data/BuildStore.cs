@@ -52,7 +52,7 @@ public sealed class PlannerOverridesDoc
 {
     [JsonPropertyName("format")] public string Format { get; set; } = "ProgressionHelperOverrides";
     [JsonPropertyName("version")] public int Version { get; set; } = 1;
-    [JsonPropertyName("description")] public string Description { get; set; } = "Human and agent editable overrides. Edit and click Reload JSON in-game.";
+    [JsonPropertyName("description")] public string Description { get; set; } = "Custom item stage overrides and notes. Edit this file and click Reload JSON in-game.";
     [JsonPropertyName("itemOverrides")] public List<ItemOverrideEntry> ItemOverrides { get; set; } = new();
 }
 
@@ -191,17 +191,23 @@ public static class BuildStore
 
     public static PlannerBuildDoc SaveCurrentPlayerGear(Player player, StageEntry stage, string buildName)
     {
+        if (player == null || !player.active) return null;
+        stage ??= BossDiscovery.GetLatestDownedStage() ?? BossDiscovery.Stages.FirstOrDefault();
+        string stageKey = stage?.Key ?? "start";
+        string stageSlug = stage?.Slug ?? "start";
+        string stageName = stage?.DisplayName ?? "Start";
+
         EnsureDirectories();
         var doc = new PlannerBuildDoc
         {
             Id = $"custom_{DateTime.Now:yyyyMMdd_HHmmss}",
-            Name = string.IsNullOrWhiteSpace(buildName) ? $"My {stage.DisplayName}" : buildName,
-            StageKey = stage.Key,
-            StageAlias = stage.Slug,
+            Name = string.IsNullOrWhiteSpace(buildName) ? $"My {stageName}" : buildName,
+            StageKey = stageKey,
+            StageAlias = stageSlug,
             ClassTag = "All",
             Favorite = true,
             Notes = "Captured from active character loadout. Editable in-game or via JSON.",
-            ResolvedStageKey = stage.Key
+            ResolvedStageKey = stageKey
         };
 
         for (int i = 0; i < 10; i++)
@@ -216,12 +222,20 @@ public static class BuildStore
         for (int i = 0; i < 3; i++)
         {
             Item it = player.armor[i];
-            if (it != null && !it.IsAir) doc.Armor.Add(ProgressionGraph.GetFullId(it.type));
+            if (it != null && !it.IsAir)
+            {
+                string fid = ProgressionGraph.GetFullId(it.type);
+                if (!string.IsNullOrEmpty(fid)) doc.Armor.Add(fid);
+            }
         }
         for (int i = 3; i < Math.Min(10, player.armor.Length); i++)
         {
             Item it = player.armor[i];
-            if (it != null && !it.IsAir) doc.Accessories.Add(ProgressionGraph.GetFullId(it.type));
+            if (it != null && !it.IsAir)
+            {
+                string fid = ProgressionGraph.GetFullId(it.type);
+                if (!string.IsNullOrEmpty(fid)) doc.Accessories.Add(fid);
+            }
         }
 
         var potSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -289,6 +303,7 @@ public static class BuildStore
 
     public static string ExportLiveSnapshot(Player player)
     {
+        if (player == null || !player.active) return "";
         EnsureDirectories();
         OwnershipScanner.ScanIfStale(player, 0, force: true);
         PlannerPlayer mp = player.GetModPlayer<PlannerPlayer>();

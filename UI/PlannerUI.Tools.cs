@@ -109,7 +109,7 @@ public sealed partial class PlannerUIState
                 // Wings check
                 if (!compass.HasWings && compass.BestObtainableWings != null)
                 {
-                    DrawCleanText(sb, $"Wings Available: {compass.BestObtainableWings.DisplayName} (Not equipped yet!)",
+                    DrawCleanText(sb, $"Wings Available: {compass.BestObtainableWings.DisplayName} (Not equipped)",
                         new Vector2(compCard.X + 10, cy), pal.Secondary, 0.76f);
                     Rectangle pinWingBtn = new(compCard.Right - 134, cy - 3, 124, 24);
                     if (DrawButton(sb, pinWingBtn, "Inspect / Pin", pal, pal.Secondary, mouse, leftClick && view.Contains(mouse)))
@@ -180,16 +180,18 @@ public sealed partial class PlannerUIState
             // Customization and quick actions
             int btnW = (fullW - 8) / 2;
             PlannerThemePreset curTheme = PlannerConfig.Instance?.Theme ?? PlannerThemePreset.MidnightGold;
-            string[] themeOpts = { "Midnight Gold", "Calamity Crimson", "Starlight Violet", "Emerald Forest", "Obsidian Minimal", "Custom (theme.json)" };
+            string[] themeOpts = { "Midnight Gold", "Crimson Ember", "Starlight Violet", "Emerald Forest", "Obsidian Minimal", "Custom (theme.json)" };
+            int curThemeIdx = Math.Clamp((int)curTheme, 0, themeOpts.Length - 1);
             Rectangle themeBtn = new(view.X + 2, y, btnW, 32);
-            DrawDropdownTrigger(sb, themeBtn, "theme", $"Theme: {themeOpts[(int)curTheme]}", pal.Accent, pal, mouse,
-                leftClick && view.Contains(mouse), false, themeOpts, (int)curTheme,
+            DrawDropdownTrigger(sb, themeBtn, "theme", $"Theme: {themeOpts[curThemeIdx]}", pal.Accent, pal, mouse,
+                leftClick && view.Contains(mouse), false, themeOpts, curThemeIdx,
                 idx =>
                 {
                     if (PlannerConfig.Instance != null)
                     {
                         PlannerConfig.Instance.Theme = (PlannerThemePreset)idx;
                         PlannerConfig.ReloadCustomTheme();
+                        PlannerConfig.SaveCurrentConfig();
                         ShowToast($"Theme switched to {themeOpts[idx]}");
                     }
                 });
@@ -208,6 +210,7 @@ public sealed partial class PlannerUIState
             Rectangle scanBtn = new(view.X + 2, y, btnW, 32);
             if (DrawIconButton(sb, scanBtn, PlannerIconId.Chest, "Force Storage Rescan", pal, pal.Secondary, mouse, leftClick && view.Contains(mouse)))
             {
+                WorldSourceScanner.ScanIfNeeded(force: true);
                 OwnershipScanner.ScanIfStale(player, 0, force: true);
                 ProgressionGraph.RefreshLiveAvailability(force: true);
                 InvalidateGrindCache();
@@ -245,8 +248,9 @@ public sealed partial class PlannerUIState
                 {
                     PlannerConfig.Instance.InventoryButtonX = -1;
                     PlannerConfig.Instance.InventoryButtonY = -1;
+                    PlannerConfig.SaveCurrentConfig();
                 }
-                ShowToast("Floating book reset next to your accessories column");
+                ShowToast("Floating book reset to default position");
             }
             y += 38;
 

@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Xna.Framework;
@@ -11,7 +12,7 @@ namespace ProgressionHelper.Core;
 public enum PlannerThemePreset
 {
     MidnightGold,
-    CalamityCrimson,
+    CrimsonEmber,
     StarlightViolet,
     EmeraldForest,
     ObsidianMinimal,
@@ -106,6 +107,12 @@ public sealed class PlannerConfig : ModConfig
     public int HeavyScanIntervalSeconds { get; set; } = 2;
 
     private static PlannerThemePalette _customPalette;
+    private static readonly JsonSerializerOptions ThemeJsonOpts = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true
+    };
 
     private static readonly PlannerThemePalette MidnightGoldPalette = new()
     {
@@ -121,7 +128,7 @@ public sealed class PlannerConfig : ModConfig
         Muted = new Color(157, 174, 201)
     };
 
-    private static readonly PlannerThemePalette CalamityCrimsonPalette = new()
+    private static readonly PlannerThemePalette CrimsonEmberPalette = new()
     {
         BgDark = new Color(26, 14, 18, 244),
         PanelBg = new Color(38, 20, 26, 236),
@@ -195,13 +202,26 @@ public sealed class PlannerConfig : ModConfig
         _customPalette = null;
     }
 
+    public static void SaveCurrentConfig()
+    {
+        if (Instance == null) return;
+        try
+        {
+            MethodInfo saveMethod = typeof(ConfigManager).GetMethod(
+                "Save",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+            saveMethod?.Invoke(null, new object[] { Instance });
+        }
+        catch { }
+    }
+
     public static void ReloadCustomTheme()
     {
         try
         {
             string path = BuildStore.ThemePath;
             if (!File.Exists(path)) return;
-            var doc = JsonSerializer.Deserialize<CustomThemeDoc>(File.ReadAllText(path));
+            var doc = JsonSerializer.Deserialize<CustomThemeDoc>(File.ReadAllText(path), ThemeJsonOpts);
             if (doc == null) return;
             _customPalette = new PlannerThemePalette
             {
@@ -228,7 +248,7 @@ public sealed class PlannerConfig : ModConfig
 
         return preset switch
         {
-            PlannerThemePreset.CalamityCrimson => CalamityCrimsonPalette,
+            PlannerThemePreset.CrimsonEmber => CrimsonEmberPalette,
             PlannerThemePreset.StarlightViolet => StarlightVioletPalette,
             PlannerThemePreset.EmeraldForest => EmeraldForestPalette,
             PlannerThemePreset.ObsidianMinimal => ObsidianMinimalPalette,

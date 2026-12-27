@@ -203,7 +203,7 @@ public static class WorldSourceScanner
 
             WorldAccessibleTileTypes.Add(type);
 
-            // Respect ModTile and GlobalTile break-locks (e.g. progression-locked shrine/dungeon/abyss tiles)
+            // Respect ModTile and GlobalTile break locks (such as progression-locked structures)
             if (type >= TileID.Count)
             {
                 try
@@ -282,11 +282,13 @@ public static class WorldSourceScanner
         // Scan accessible, unlocked, non-player world-gen chests for obtainability and stack counts.
         if (Main.chest != null)
         {
-            for (int i = 0; i < Main.maxChests; i++)
+            int chestLimit = Math.Min(Main.maxChests, Main.chest.Length);
+            for (int i = 0; i < chestLimit; i++)
             {
                 Chest ch = Main.chest[i];
                 if (ch == null || ch.item == null) continue;
                 if (ch.x < 1 || ch.x >= Main.maxTilesX - 1 || ch.y < 1 || ch.y >= Main.maxTilesY - 1) continue;
+                if (ch.x >= Main.tile.Width || ch.y >= Main.tile.Height) continue;
 
                 // Skip player-placed/opened chests and player-house chests (so cross-world gear in base never pollutes)
                 if (OwnershipScanner.KnownPlayerChests.Contains((ch.x, ch.y))) continue;

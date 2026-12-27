@@ -114,7 +114,7 @@ public static partial class GrindPlanner
             ? null
             : SelectBestRecipe(node, mp, progMode, visited, allowReversible: false);
 
-        // Route priority: in-stock shop, craft, farm, bag, shimmer, mine, explore.
+        // Route priority: craft, in-stock shop, mob farm, loot bag, shimmer, world harvest, explore.
         bool pickedPrimary = false;
 
         if (bestRecipe != null && !pickedPrimary)
@@ -630,7 +630,7 @@ public static partial class GrindPlanner
                 Done = player.unlockedBiomeTorches,
                 PinItemType = ItemID.TorchGodsFavor
             });
-            if (Main.hardMode)
+            if (Main.hardMode && Main.expertMode)
             {
                 snap.PermanentUpgrades.Add(new UpgradeCheckItem
                 {
@@ -639,6 +639,9 @@ public static partial class GrindPlanner
                     Done = player.extraAccessory,
                     PinItemType = ItemID.DemonHeart
                 });
+            }
+            if (Main.hardMode && NPC.downedMechBossAny)
+            {
                 snap.PermanentUpgrades.Add(new UpgradeCheckItem
                 {
                     Label = "Aegis Fruit (+4 Defense, Shimmer Life Fruit)",

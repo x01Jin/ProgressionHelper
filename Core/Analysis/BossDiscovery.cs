@@ -105,9 +105,7 @@ public static class BossDiscovery
         UsedBossChecklist = false;
     }
 
-    /// <summary>
-    /// Phase 1 (PostSetupContent): Register with BossChecklist BEFORE AddRecipes so BossChecklist populates the dictionary for us.
-    /// </summary>
+    // Called during PostSetupContent before AddRecipes so BossChecklist populates the dictionary for us.
     public static void RegisterWithBossChecklist(Mod mod)
     {
         _bossChecklistDict = null;
@@ -126,9 +124,7 @@ public static class BossDiscovery
         }
     }
 
-    /// <summary>
-    /// Phase 2 (PostAddRecipes): Read the now-populated BossChecklist dictionary + custom head icons.
-    /// </summary>
+    // Called during PostAddRecipes once all mods have registered bosses, loot, and custom head icons.
     public static void FinalizeDiscovery(Mod mod)
     {
         Stages.Clear();
@@ -270,8 +266,10 @@ public static class BossDiscovery
 
     private static void LoadVanillaFallback()
     {
-        void AddV(string key, string name, float prog, StageKind kind, Func<bool> downed, int npcId)
+        void AddV(string key, string name, float prog, StageKind kind, Func<bool> downed, int bagId, params int[] npcIds)
         {
+            var loot = new List<int>();
+            if (bagId > 0) loot.Add(bagId);
             AddStage(new StageEntry
             {
                 Key = key,
@@ -281,27 +279,71 @@ public static class BossDiscovery
                 Progression = prog,
                 Kind = kind,
                 DownedFunc = downed,
-                NpcIds = npcId > 0 ? new List<int> { npcId } : new List<int>()
+                TreasureBagId = bagId,
+                LootItems = loot,
+                NpcIds = npcIds != null ? npcIds.Where(id => id > 0).ToList() : new List<int>()
             });
         }
 
-        AddV("Terraria KingSlime", "King Slime", 1f, StageKind.Boss, () => NPC.downedSlimeKing, NPCID.KingSlime);
-        AddV("Terraria EyeofCthulhu", "Eye of Cthulhu", 2f, StageKind.Boss, () => NPC.downedBoss1, NPCID.EyeofCthulhu);
-        AddV("Terraria EaterOfWorlds", "Eater of Worlds / Brain of Cthulhu", 3f, StageKind.Boss, () => NPC.downedBoss2, NPCID.EaterofWorldsHead);
-        AddV("Terraria QueenBee", "Queen Bee", 4f, StageKind.Boss, () => NPC.downedQueenBee, NPCID.QueenBee);
-        AddV("Terraria Skeletron", "Skeletron", 5f, StageKind.Boss, () => NPC.downedBoss3, NPCID.SkeletronHead);
-        AddV("Terraria Deerclops", "Deerclops", 6f, StageKind.Boss, () => NPC.downedDeerclops, NPCID.Deerclops);
-        AddV("Terraria WallOfFlesh", "Wall of Flesh", 7f, StageKind.Boss, () => Main.hardMode, NPCID.WallofFlesh);
-        AddV("Terraria QueenSlime", "Queen Slime", 8f, StageKind.Boss, () => NPC.downedQueenSlime, NPCID.QueenSlimeBoss);
-        AddV("Terraria TheTwins", "The Twins", 9f, StageKind.Boss, () => NPC.downedMechBoss2, NPCID.Retinazer);
-        AddV("Terraria TheDestroyer", "The Destroyer", 10f, StageKind.Boss, () => NPC.downedMechBoss1, NPCID.TheDestroyer);
-        AddV("Terraria SkeletronPrime", "Skeletron Prime", 11f, StageKind.Boss, () => NPC.downedMechBoss3, NPCID.SkeletronPrime);
-        AddV("Terraria Plantera", "Plantera", 12f, StageKind.Boss, () => NPC.downedPlantBoss, NPCID.Plantera);
-        AddV("Terraria Golem", "Golem", 13f, StageKind.Boss, () => NPC.downedGolemBoss, NPCID.Golem);
-        AddV("Terraria DukeFishron", "Duke Fishron", 14f, StageKind.Boss, () => NPC.downedFishron, NPCID.DukeFishron);
-        AddV("Terraria EmpressOfLight", "Empress of Light", 15f, StageKind.Boss, () => NPC.downedEmpressOfLight, NPCID.HallowBoss);
-        AddV("Terraria LunaticCultist", "Lunatic Cultist", 16f, StageKind.Boss, () => NPC.downedAncientCultist, NPCID.CultistBoss);
-        AddV("Terraria MoonLord", "Moon Lord", 18f, StageKind.Boss, () => NPC.downedMoonlord, NPCID.MoonLordCore);
+        AddV("Terraria KingSlime", "King Slime", 1f, StageKind.Boss, () => NPC.downedSlimeKing, ItemID.KingSlimeBossBag,
+            NPCID.KingSlime);
+        AddV("Terraria EyeofCthulhu", "Eye of Cthulhu", 2f, StageKind.Boss, () => NPC.downedBoss1, ItemID.EyeOfCthulhuBossBag,
+            NPCID.EyeofCthulhu, NPCID.ServantofCthulhu);
+        AddV("Terraria EaterofWorlds", "Eater of Worlds", 3f, StageKind.Boss, () => NPC.downedBoss2, ItemID.EaterOfWorldsBossBag,
+            NPCID.EaterofWorldsHead, NPCID.EaterofWorldsBody, NPCID.EaterofWorldsTail);
+        AddV("Terraria BrainofCthulhu", "Brain of Cthulhu", 3f, StageKind.Boss, () => NPC.downedBoss2, ItemID.BrainOfCthulhuBossBag,
+            NPCID.BrainofCthulhu, NPCID.Creeper);
+        AddV("Terraria GoblinArmy", "Goblin Army", 3.33f, StageKind.Event, () => NPC.downedGoblins, 0,
+            NPCID.GoblinPeon, NPCID.GoblinThief, NPCID.GoblinWarrior, NPCID.GoblinSorcerer, NPCID.GoblinArcher, NPCID.GoblinSummoner);
+        AddV("Terraria OldOnesArmy", "Old One's Army", 3.66f, StageKind.Event, () => Terraria.GameContent.Events.DD2Event.DownedInvasionAnyDifficulty, 0,
+            NPCID.DD2GoblinT1, NPCID.DD2GoblinT2, NPCID.DD2GoblinT3, NPCID.DD2GoblinBomberT1, NPCID.DD2GoblinBomberT2, NPCID.DD2GoblinBomberT3,
+            NPCID.DD2JavelinstT1, NPCID.DD2JavelinstT2, NPCID.DD2JavelinstT3, NPCID.DD2WyvernT1, NPCID.DD2WyvernT2, NPCID.DD2WyvernT3,
+            NPCID.DD2SkeletonT1, NPCID.DD2SkeletonT3, NPCID.DD2DarkMageT1, NPCID.DD2DarkMageT3, NPCID.DD2WitherBeastT2, NPCID.DD2WitherBeastT3,
+            NPCID.DD2KoboldWalkerT2, NPCID.DD2KoboldWalkerT3, NPCID.DD2KoboldFlyerT2, NPCID.DD2KoboldFlyerT3, NPCID.DD2DrakinT2, NPCID.DD2DrakinT3,
+            NPCID.DD2LightningBugT3, NPCID.DD2OgreT2, NPCID.DD2OgreT3, NPCID.DD2Betsy);
+        AddV("Terraria QueenBee", "Queen Bee", 4f, StageKind.Boss, () => NPC.downedQueenBee, ItemID.QueenBeeBossBag,
+            NPCID.QueenBee);
+        AddV("Terraria Skeletron", "Skeletron", 5f, StageKind.Boss, () => NPC.downedBoss3, ItemID.SkeletronBossBag,
+            NPCID.SkeletronHead, NPCID.SkeletronHand);
+        AddV("Terraria Deerclops", "Deerclops", 6f, StageKind.Boss, () => NPC.downedDeerclops, ItemID.DeerclopsBossBag,
+            NPCID.Deerclops);
+        AddV("Terraria WallofFlesh", "Wall of Flesh", 7f, StageKind.Boss, () => Main.hardMode, ItemID.WallOfFleshBossBag,
+            NPCID.WallofFlesh, NPCID.WallofFleshEye, NPCID.TheHungry, NPCID.TheHungryII, NPCID.LeechHead);
+        AddV("Terraria FrostLegion", "Frost Legion", 7.33f, StageKind.Event, () => NPC.downedFrost, 0,
+            NPCID.MisterStabby, NPCID.SnowmanGangsta, NPCID.SnowBalla);
+        AddV("Terraria PirateInvasion", "Pirate Invasion", 7.66f, StageKind.Event, () => NPC.downedPirates, 0,
+            NPCID.PirateDeckhand, NPCID.PirateCorsair, NPCID.PirateDeadeye, NPCID.PirateCrossbower, NPCID.PirateCaptain, NPCID.Parrot, NPCID.PirateShip);
+        AddV("Terraria QueenSlime", "Queen Slime", 8f, StageKind.Boss, () => NPC.downedQueenSlime, ItemID.QueenSlimeBossBag,
+            NPCID.QueenSlimeBoss);
+        AddV("Terraria TheTwins", "The Twins", 9f, StageKind.Boss, () => NPC.downedMechBoss2, ItemID.TwinsBossBag,
+            NPCID.Retinazer, NPCID.Spazmatism);
+        AddV("Terraria TheDestroyer", "The Destroyer", 10f, StageKind.Boss, () => NPC.downedMechBoss1, ItemID.DestroyerBossBag,
+            NPCID.TheDestroyer, NPCID.TheDestroyerBody, NPCID.TheDestroyerTail, NPCID.Probe);
+        AddV("Terraria SkeletronPrime", "Skeletron Prime", 11f, StageKind.Boss, () => NPC.downedMechBoss3, ItemID.SkeletronPrimeBossBag,
+            NPCID.SkeletronPrime, NPCID.PrimeCannon, NPCID.PrimeSaw, NPCID.PrimeVice, NPCID.PrimeLaser);
+        AddV("Terraria Plantera", "Plantera", 12f, StageKind.Boss, () => NPC.downedPlantBoss, ItemID.PlanteraBossBag,
+            NPCID.Plantera, NPCID.PlanterasHook, NPCID.PlanterasTentacle);
+        AddV("Terraria Golem", "Golem", 13f, StageKind.Boss, () => NPC.downedGolemBoss, ItemID.GolemBossBag,
+            NPCID.Golem, NPCID.GolemHead, NPCID.GolemHeadFree, NPCID.GolemFistLeft, NPCID.GolemFistRight);
+        AddV("Terraria PumpkinMoon", "Pumpkin Moon", 13.25f, StageKind.Event, () => NPC.downedHalloweenKing || NPC.downedHalloweenTree, 0,
+            NPCID.Scarecrow1, NPCID.Scarecrow2, NPCID.Scarecrow3, NPCID.Scarecrow4, NPCID.Scarecrow5,
+            NPCID.Scarecrow6, NPCID.Scarecrow7, NPCID.Scarecrow8, NPCID.Scarecrow9, NPCID.Scarecrow10,
+            NPCID.Splinterling, NPCID.Hellhound, NPCID.Poltergeist, NPCID.HeadlessHorseman, NPCID.MourningWood, NPCID.Pumpking);
+        AddV("Terraria FrostMoon", "Frost Moon", 13.5f, StageKind.Event, () => NPC.downedChristmasIceQueen || NPC.downedChristmasTree, 0,
+            NPCID.PresentMimic, NPCID.Flocko, NPCID.GingerbreadMan, NPCID.ZombieElf, NPCID.ZombieElfBeard, NPCID.ZombieElfGirl,
+            NPCID.ElfArcher, NPCID.Nutcracker, NPCID.NutcrackerSpinning, NPCID.Yeti, NPCID.ElfCopter, NPCID.Krampus,
+            NPCID.Everscream, NPCID.SantaNK1, NPCID.IceQueen);
+        AddV("Terraria MartianMadness", "Martian Madness", 13.75f, StageKind.Event, () => NPC.downedMartians, 0,
+            NPCID.BrainScrambler, NPCID.RayGunner, NPCID.MartianOfficer, NPCID.ForceBubble, NPCID.GrayGrunt,
+            NPCID.MartianEngineer, NPCID.MartianTurret, NPCID.MartianDrone, NPCID.GigaZapper, NPCID.ScutlixRider, NPCID.Scutlix, NPCID.MartianSaucerCore);
+        AddV("Terraria DukeFishron", "Duke Fishron", 14f, StageKind.Boss, () => NPC.downedFishron, ItemID.FishronBossBag,
+            NPCID.DukeFishron, NPCID.Sharkron, NPCID.Sharkron2);
+        AddV("Terraria EmpressOfLight", "Empress of Light", 15f, StageKind.Boss, () => NPC.downedEmpressOfLight, ItemID.FairyQueenBossBag,
+            NPCID.HallowBoss);
+        AddV("Terraria LunaticCultist", "Lunatic Cultist", 16f, StageKind.Boss, () => NPC.downedAncientCultist, ItemID.CultistBossBag,
+            NPCID.CultistBoss);
+        AddV("Terraria MoonLord", "Moon Lord", 18f, StageKind.Boss, () => NPC.downedMoonlord, ItemID.MoonLordBossBag,
+            NPCID.MoonLordCore, NPCID.MoonLordHand, NPCID.MoonLordHead, NPCID.MoonLordFreeEye);
     }
 
     private static void AddStage(StageEntry entry)
@@ -332,30 +374,21 @@ public static class BossDiscovery
         if (BySlug.TryGetValue(slug, out StageEntry bySlug))
             return bySlug;
 
-        string alias = slug switch
-        {
-            "world-evil" => "eater-of-worlds",
-            "hive-mind-perforators" => "the-hive-mind",
-            "slime-god" => "the-slime-god",
-            "destroyer" => "the-destroyer",
-            "twins" => "the-twins",
-            "leviathan-anahita" => "anahita-and-leviathan",
-            "plaguebringer-goliath" => "the-plaguebringer-goliath",
-            "dragonfolly" => "the-dragonfolly",
-            "providence" => "providence-the-profaned-goddess",
-            "old-duke" => "the-old-duke",
-            "devourer-of-gods" => "the-devourer-of-gods",
-            "yharon" => "yharon-dragon-of-rebirth",
-            "supreme-calamitas" => "supreme-witch-calamitas",
-            _ => ""
-        };
-        if (!string.IsNullOrEmpty(alias) && BySlug.TryGetValue(alias, out StageEntry aliased))
-            return aliased;
+        if (slug.Equals("world-evil", StringComparison.OrdinalIgnoreCase) &&
+            (BySlug.TryGetValue("eater-of-worlds", out StageEntry evilEow) || BySlug.TryGetValue("brain-of-cthulhu", out evilEow)))
+            return evilEow;
+
+        // Match slugs that omit a leading "the-" article (for example "destroyer" -> "the-destroyer").
+        string stripped = slug.StartsWith("the-", StringComparison.OrdinalIgnoreCase) ? slug[4..] : slug;
+        if (BySlug.TryGetValue("the-" + stripped, out StageEntry withArticle))
+            return withArticle;
+        if (BySlug.TryGetValue(stripped, out StageEntry withoutArticle))
+            return withoutArticle;
 
         foreach (StageEntry s in Stages)
         {
-            if (s.Slug.Contains(slug, StringComparison.OrdinalIgnoreCase) ||
-                slug.Contains(s.Slug, StringComparison.OrdinalIgnoreCase))
+            if (s.Slug.Contains(stripped, StringComparison.OrdinalIgnoreCase) ||
+                stripped.Contains(s.Slug, StringComparison.OrdinalIgnoreCase))
                 return s;
         }
 
