@@ -1,0 +1,36 @@
+name: Mod Compatibility Report
+description: Report a progression leak or falsely locked item with another mod.
+labels: ["compatibility"]
+body:
+  - type: input
+    id: other_mod
+    attributes:
+      label: Mod Name and Version
+      placeholder: "e.g. ThoriumMod v1.7.x / FargowiltasSouls v1.6.x"
+    validations:
+      required: true
+  - type: dropdown
+    id: issue_kind
+    attributes:
+      label: Issue Type
+      options:
+        - Progression leak (item shows as Unlocked too early)
+        - False lock (obtainable item shows as Locked)
+        - Class or weapon sub-type filter mismatch
+        - Boss or event stage ordering mismatch
+    validations:
+      required: true
+  - type: textarea
+    id: items
+    attributes:
+      label: Affected Item(s), NPC(s), or Boss(es)
+      placeholder: "List exact item names and what the Right Inspector currently shows as the unlock or lock reason."
+    validations:
+      required: true
+  - type: textarea
+    id: world_state
+    attributes:
+      label: World Progression State
+      placeholder: "Difficulty, World Evil, Pre-Hardmode/Hardmode, and defeated bosses."
+    validations:
+      required: true

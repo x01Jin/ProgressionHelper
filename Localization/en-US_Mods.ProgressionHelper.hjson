@@ -1,0 +1,112 @@
+"Keybinds.Toggle Progression Helper.DisplayName": Toggle Progression Helper
+
+Configs: {
+	PlannerConfig: {
+		DisplayName: Progression Helper Settings
+
+		Headers: {
+			Appearance: Appearance & Theme
+			ControlsAndHud: HUD & Spoiler Guard
+			StorageScanner: Storage & Ownership Scanner
+		}
+
+		Theme: {
+			Label: UI Theme Preset
+			Tooltip: Choose a built-in color theme, or select CustomJson to use Mods/ProgressionHelper/theme.json.
+		}
+
+		WindowWidthPercent: {
+			Label: Window Width (%)
+			Tooltip: Percentage of screen width used by the Progression Helper window.
+		}
+
+		WindowHeightPercent: {
+			Label: Window Height (%)
+			Tooltip: Percentage of screen height used by the Progression Helper window.
+		}
+
+		ItemSlotSize: {
+			Label: Item Grid Slot Size (px)
+			Tooltip: Size of item tiles in the Obtainable catalog grid.
+		}
+
+		ShowInventoryButton: {
+			Label: Show Floating Toggle Button
+			Tooltip: Show a draggable icon button (right-click and hold to move, just like Boss Checklist).
+		}
+
+		AlwaysShowButton: {
+			Label: Always Show Toggle Button
+			Tooltip: Keep the draggable toggle button visible on screen even when your inventory is closed.
+		}
+
+		DedicatedMenuMode: {
+			Label: Dedicated Menu Mode (Hide HUD)
+			Tooltip: Dim the background and hide game HUD and other mod overlays while Progression Helper is open, just like Boss Checklist.
+		}
+
+		InventoryButtonX: {
+			Label: Toggle Button X (-1 = Auto)
+			Tooltip: Horizontal screen position for the floating toggle button (-1 places it in the bottom-right corner).
+		}
+
+		InventoryButtonY: {
+			Label: Toggle Button Y (-1 = Auto)
+			Tooltip: Vertical screen position for the floating toggle button (-1 places it in the bottom-right corner).
+		}
+
+		DefaultNoSpoilers: {
+			Label: Default No-Spoilers Mode
+			Tooltip: Hide undefeated bosses as ??? and hide unobtainable future items by default.
+		}
+
+		ScanMagicStorage: {
+			Label: Scan Magic Storage Hearts
+			Tooltip: Detect items stored inside Magic Storage networks in the current world.
+		}
+
+		ScanWorldChests: {
+			Label: Scan World Chests
+			Tooltip: Detect items stored inside placed chests in the current world.
+		}
+
+		HeavyScanIntervalSeconds: {
+			Label: Storage Scan Interval (Seconds)
+			Tooltip: How often Magic Storage and World Chests are rescanned while the window is open.
+		}
+	}
+
+	PlannerThemePreset: {
+		Tooltip: ""
+
+		MidnightGold: {
+			Label: Midnight Gold
+			Tooltip: ""
+		}
+
+		CalamityCrimson: {
+			Label: Calamity Crimson
+			Tooltip: ""
+		}
+
+		StarlightViolet: {
+			Label: Starlight Violet
+			Tooltip: ""
+		}
+
+		EmeraldForest: {
+			Label: Emerald Forest
+			Tooltip: ""
+		}
+
+		ObsidianMinimal: {
+			Label: Obsidian Minimal
+			Tooltip: ""
+		}
+
+		CustomJson: {
+			Label: Custom (theme.json)
+			Tooltip: ""
+		}
+	}
+}

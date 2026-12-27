@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report
+    url: https://github.com/x01Jin/ProgressionHelper/security/advisories/new
+    about: Report a security issue privately through GitHub Security Advisories.

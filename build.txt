@@ -1,0 +1,7 @@
+displayName = Progression Helper
+author = x01Jin
+version = 0.2.0
+side = Client
+homepage = https://github.com/x01Jin/ProgressionHelper
+sortAfter = BossChecklist, MagicStorage
+buildIgnore = icon_workshop.png, *.csproj, *.user, obj\*, bin\*, .vs\*, .git\*, .github\*, .gitignore, README.md, ARCHITECTURE.md, CONTRIBUTING.md, SECURITY.md, LICENSE, docs\*

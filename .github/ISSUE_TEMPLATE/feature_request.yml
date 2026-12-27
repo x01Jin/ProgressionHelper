@@ -1,0 +1,23 @@
+name: Feature Request
+description: Suggest a new feature or usability improvement.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Goal
+      description: What gameplay or workflow problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you expect the feature to behave.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional Context (Optional)
+      description: Screenshots, modpack examples, or edge cases.

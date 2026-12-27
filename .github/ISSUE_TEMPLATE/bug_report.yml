@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report a crash, UI problem, or progression tracking error.
+labels: ["bug"]
+body:
+  - type: input
+    id: mod_version
+    attributes:
+      label: Progression Helper Version
+      placeholder: "e.g. 0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: tml_version
+    attributes:
+      label: tModLoader Version
+      placeholder: "e.g. 2026.02.3.x"
+    validations:
+      required: true
+  - type: textarea
+    id: active_mods
+    attributes:
+      label: Active Content Mods
+      placeholder: "e.g. BossChecklist, MagicStorage, CalamityMod, StarsAbove..."
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Load world at stage ...
+        2. Open Progression Helper -> ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant client.log Output (Optional)
+      render: text

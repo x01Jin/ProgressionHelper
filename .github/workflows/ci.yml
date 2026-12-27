@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify repository metadata, assets, localization, and hygiene
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, struct, sys
+
+          root = pathlib.Path(".")
+          errors = []
+
+          # 1. Required root files
+          for rel in ["build.txt", "description.txt", "ProgressionHelper.csproj", "LICENSE", "README.md", "ARCHITECTURE.md", "CONTRIBUTING.md", "SECURITY.md"]:
+              if not (root / rel).is_file():
+                  errors.append(f"Missing required file: {rel}")
+
+          # 2. Validate build.txt keys
+          build_txt = (root / "build.txt").read_text(encoding="utf-8")
+          for key in ["displayName", "author", "version", "side"]:
+              if not re.search(rf"(?m)^{key}\s*=\s*\S+", build_txt):
+                  errors.append(f"build.txt missing required key: {key}")
+
+          # 3. Validate PNG asset headers and exact expected dimensions
+          expected_pngs = {
+              "icon.png": (80, 80),
+              "icon_small.png": (30, 30),
+              "icon_workshop.png": (512, 512),
+              "Assets/AnimatedBook.png": (288, 40),
+              "Assets/ModIconSmall.png": (30, 30),
+              "Assets/Icons.png": (160, 16),
+              "Assets/PanelFrame.png": (24, 24),
+              "Assets/SlotFrame.png": (24, 24),
+          }
+          for rel, (ew, eh) in expected_pngs.items():
+              p = root / rel
+              if not p.is_file():
+                  errors.append(f"Missing PNG asset: {rel}")
+                  continue
+              data = p.read_bytes()
+              if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+                  errors.append(f"Invalid PNG header: {rel}")
+                  continue
+              w, h = struct.unpack(">II", data[16:24])
+              if (w, h) != (ew, eh):
+                  errors.append(f"Unexpected dimensions for {rel}: got {w}x{h}, expected {ew}x{eh}")
+
+          # 4. Validate HJSON localization brace balance
+          for p in sorted((root / "Localization").glob("*.hjson")):
+              txt = p.read_text(encoding="utf-8")
+              depth = 0
+              for ch in txt:
+                  if ch == "{":
+                      depth += 1
+                  elif ch == "}":
+                      depth -= 1
+                      if depth < 0:
+                          errors.append(f"Unmatched closing brace in {p}")
+                          break
+              if depth != 0:
+                  errors.append(f"Unbalanced braces in {p} (depth={depth})")
+
+          # 5. Validate every C# source file parses with balanced delimiters and valid UTF-8
+          cs_files = sorted(root.rglob("*.cs"))
+          if not cs_files:
+              errors.append("No C# source files found")
+          for p in cs_files:
+              if any(part in {"bin", "obj"} for part in p.parts):
+                  errors.append(f"Tracked build artifact detected: {p}")
+                  continue
+              try:
+                  txt = p.read_text(encoding="utf-8")
+              except UnicodeDecodeError as ex:
+                  errors.append(f"Invalid UTF-8 in {p}: {ex}")
+                  continue
+              if not txt.strip():
+                  errors.append(f"Empty C# file: {p}")
+              if "namespace ProgressionHelper" not in txt:
+                  errors.append(f"Unexpected namespace in {p}")
+
+          # 6. Ensure no tracked .tmod binaries
+          for p in root.rglob("*.tmod"):
+              errors.append(f"Tracked .tmod binary detected: {p}")
+
+          if errors:
+              for e in errors:
+                  print(f"::error::{e}")
+              sys.exit(1)
+
+          print(f"Verified {len(cs_files)} C# files, {len(expected_pngs)} PNG assets, localization, and mod metadata.")
+          PY

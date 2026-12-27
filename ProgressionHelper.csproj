@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\tModLoader.targets" Condition="Exists('..\tModLoader.targets')" />
+  <Import Project="$(tMLPath)\tMLMod.targets" Condition="!Exists('..\tModLoader.targets') And '$(tMLPath)' != '' And Exists('$(tMLPath)\tMLMod.targets')" />
+  <Import Project="$(UserProfile)\Documents\My Games\Terraria\tModLoader\ModSources\tModLoader.targets" Condition="!Exists('..\tModLoader.targets') And ('$(tMLPath)' == '' Or !Exists('$(tMLPath)\tMLMod.targets')) And Exists('$(UserProfile)\Documents\My Games\Terraria\tModLoader\ModSources\tModLoader.targets')" />
+  <PropertyGroup>
+  </PropertyGroup>
+</Project>
