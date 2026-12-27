@@ -1,6 +1,6 @@
 v0.2.0
 - Initial Steam Workshop release.
-- Spoiler-safe boss and event tracker with optional Boss Checklist integration.
+- Spoiler-safe boss and event tracker using Boss Checklist (required dependency).
 - Live obtainable catalog across vanilla and modded content with class and weapon sub-type filters.
 - Inventory, bank, extra accessory slot, base chest, and optional Magic Storage ownership tracking.
 - Interactive pan-and-zoom acquisition graph with live item and enemy sprites.

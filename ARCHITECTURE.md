@@ -20,7 +20,7 @@ Progression Helper splits game-state analysis (`Core/`) from UI drawing and inpu
 
 #### `Core/Analysis/`
 
-- `BossDiscovery.cs` queries BossChecklist via `Mod.Call` (falling back to vanilla flags if absent) and orders bosses, mini-bosses, and events by progression weight.
+- `BossDiscovery.cs` queries the required BossChecklist mod via `Mod.Call` (keeping a defensive vanilla fallback if the call returns empty) and orders bosses, mini-bosses, and events by progression weight.
 - `NpcSpawnAnalyzer.cs` reads `ModNPC.SpawnChance` IL (static `bool` fields and getters, `static bool[]` downed arrays, `Zone*` biome checks, `SpawnCondition.*`, and constant-zero subworld overrides) and runs `Terraria.NPC.SpawnNPC` through the CFG reachability engine.
 - `DynamicContentAnalyzer.cs` extends `NpcSpawnAnalyzer` with `RunFlagGatedCfgBfs` (local-variable flag caching, `ldc.i4.0` pruning, single unconditional `br` forwarding, and inline `AddWithCondition` guards). It extracts `ModItem.CanUseItem(Player)` gates, vanilla Traveling Merchant stock, vanilla and modded fishing catches, Angler quest rewards, and `WorldGen.ShakeTree` fruits.
 - `WorldSourceScanner.cs` scans accessible world tiles and unlocked world-gen chests while honoring `TileLoader.CanKillTile`, `Chest.IsLocked`, progression-locked walls, and finite tile, bar, and chest counts.
@@ -46,7 +46,7 @@ Progression Helper splits game-state analysis (`Core/`) from UI drawing and inpu
 
 ### UI (`ProgressionHelper.UI`)
 
-- `PlannerSystem.cs` handles `PostSetupContent`, `PostAddRecipes`, world load/unload, UI layer insertion, Escape/Inventory key closing, and `PlannerChestTracker` (`GlobalTile`).
+- `PlannerSystem.cs` handles `PostAddRecipes`, world load/unload, UI layer insertion, Escape/Inventory key closing, and `PlannerChestTracker` (`GlobalTile`).
 - `PlannerAssets.cs` loads textures asynchronously and releases them on unload.
 - `ModListJacket.cs` hooks `UIPanel.DrawSelf` and `UIModItem.Draw` through `MonoModHooks` to draw the animated Midnight Gold mod card and floating book icon in tModLoader's Mods List.
 - `PlannerUI.cs` owns `PlannerUIState` lifecycle, the floating book button, top bar, boss timeline, and shared drawing helpers.

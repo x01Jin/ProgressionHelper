@@ -59,12 +59,6 @@ public sealed class PlannerSystem : ModSystem
         Instance = null;
     }
 
-    // Register with BossChecklist before AddRecipes so it populates boss metadata for us.
-    public override void PostSetupContent()
-    {
-        BossDiscovery.RegisterWithBossChecklist(Mod);
-    }
-
     // Read finalized BossChecklist entries, recipes, and shops across all loaded mods.
     public override void PostAddRecipes()
     {

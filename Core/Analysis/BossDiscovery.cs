@@ -94,37 +94,16 @@ public static class BossDiscovery
     public static Dictionary<string, StageEntry> BySlug { get; } = new(StringComparer.OrdinalIgnoreCase);
     public static bool UsedBossChecklist { get; private set; }
 
-    private static Dictionary<string, Dictionary<string, object>> _bossChecklistDict;
-
     public static void Unload()
     {
         Stages.Clear();
         ByKey.Clear();
         BySlug.Clear();
-        _bossChecklistDict = null;
         UsedBossChecklist = false;
     }
 
-    // Called during PostSetupContent before AddRecipes so BossChecklist populates the dictionary for us.
-    public static void RegisterWithBossChecklist(Mod mod)
-    {
-        _bossChecklistDict = null;
-        if (!ModLoader.TryGetMod("BossChecklist", out Mod bossChecklist))
-            return;
-
-        try
-        {
-            object raw = bossChecklist.Call("GetBossInfoDictionary", mod, new Version(1, 6));
-            if (raw is Dictionary<string, Dictionary<string, object>> dict)
-                _bossChecklistDict = dict;
-        }
-        catch (Exception ex)
-        {
-            mod.Logger.Warn($"[ProgressionHelper] BossChecklist registration failed: {ex.Message}");
-        }
-    }
-
-    // Called during PostAddRecipes once all mods have registered bosses, loot, and custom head icons.
+    // Called during PostAddRecipes after every mod has finished PostSetupContent and BossChecklist
+    // has finalized SortedEntries in AddRecipes, so mods sorting after ProgressionHelper (such as ThoriumMod) are included.
     public static void FinalizeDiscovery(Mod mod)
     {
         Stages.Clear();
@@ -144,12 +123,26 @@ public static class BossDiscovery
             IconItemFallback = ItemID.Wood
         });
 
+        Dictionary<string, Dictionary<string, object>> bossDict = null;
+        if (ModLoader.TryGetMod("BossChecklist", out Mod bossChecklist))
+        {
+            try
+            {
+                if (bossChecklist.Call("GetBossInfoDictionary", mod, "1.6") is Dictionary<string, Dictionary<string, object>> dict)
+                    bossDict = dict;
+            }
+            catch (Exception ex)
+            {
+                mod.Logger.Warn($"[ProgressionHelper] BossChecklist query failed: {ex.Message}");
+            }
+        }
+
         var customHeads = TryReadBossChecklistHeadIcons(mod);
 
-        if (_bossChecklistDict != null && _bossChecklistDict.Count > 0)
+        if (bossDict != null && bossDict.Count > 0)
         {
             UsedBossChecklist = true;
-            foreach (var kv in _bossChecklistDict)
+            foreach (var kv in bossDict)
             {
                 string key = kv.Key;
                 var info = kv.Value;
