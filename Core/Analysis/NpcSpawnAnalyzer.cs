@@ -146,13 +146,6 @@ public static partial class NpcSpawnAnalyzer
         return GatesByNpc.TryGetValue(npcId, out SpawnGateInfo info) ? info.MinEstimatedProgression : 0f;
     }
 
-    public static List<string> GetGateLabels(int npcId)
-    {
-        return GatesByNpc.TryGetValue(npcId, out SpawnGateInfo info)
-            ? info.GateLabels.ToList()
-            : new List<string>();
-    }
-
     private static bool ShouldGateNonOverridingModNpc(int npcId)
     {
         if (ContentSamples.NpcsByNetId == null || !ContentSamples.NpcsByNetId.TryGetValue(npcId, out NPC sample))
@@ -463,7 +456,8 @@ public static partial class NpcSpawnAnalyzer
                     mi.Name != "NPCType" || !mi.IsGenericMethod || mi.GetParameters().Length != 0)
                     continue;
 
-                // Ignore Remove / ContainsKey / TryGetValue checks so pool removal never registers as spawning.
+                // Ignore Remove / ContainsKey / TryGetValue checks and explicit zero-weight suppression
+                // (`pool[npc] = 0f`) so removing or suppressing an NPC never registers as spawning it.
                 bool isRemovalOrQuery = false;
                 for (int k = i + 1; k < Math.Min(insns.Count, i + 8); k++)
                 {
@@ -478,7 +472,11 @@ public static partial class NpcSpawnAnalyzer
                                 if (nm == "Remove" || nm == "ContainsKey" || nm == "TryGetValue" || nm == "AnyNPCs")
                                     isRemovalOrQuery = true;
                                 if (nm == "Add" || nm == "set_Item" || nm == "TryAdd")
+                                {
+                                    if (k > i + 1 && insns[k - 1].Op == OpCodes.Ldc_R4 && insns[k - 1].FloatOperand <= 0f)
+                                        isRemovalOrQuery = true;
                                     break;
+                                }
                             }
                         }
                         catch { }

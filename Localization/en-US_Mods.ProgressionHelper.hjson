@@ -6,7 +6,7 @@ Configs: {
 
 		Headers: {
 			Appearance: Appearance & Theme
-			ControlsAndHud: HUD & Spoiler Guard
+			ControlsAndHud: HUD & Display
 			StorageScanner: Storage & Ownership Scanner
 		}
 
@@ -56,8 +56,8 @@ Configs: {
 		}
 
 		DefaultNoSpoilers: {
-			Label: Default No-Spoilers Mode
-			Tooltip: Hide undefeated bosses as ??? and hide unobtainable future items by default.
+			Label: Start in No Spoilers Mode
+			Tooltip: Hide undefeated bosses as ??? and filter out future items when entering a world.
 		}
 
 		ScanMagicStorage: {
@@ -66,8 +66,8 @@ Configs: {
 		}
 
 		ScanWorldChests: {
-			Label: Scan World Chests
-			Tooltip: Detect items stored inside placed chests in the current world.
+			Label: Scan Base Chests
+			Tooltip: Detect items stored inside player-placed or opened base chests (ignores unlooted world chests).
 		}
 
 		HeavyScanIntervalSeconds: {

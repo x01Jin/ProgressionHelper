@@ -26,6 +26,53 @@ public static class ProgressionRules
         return cleaned.Replace('\n', ' ').Replace('\r', ' ').Trim();
     }
 
+    /// <summary>
+    /// Formats a 64-bit Terraria copper amount into compact platinum/gold/silver/copper notation
+    /// without 32-bit overflow on large shopping totals.
+    /// </summary>
+    public static string FormatCoins(long copper)
+    {
+        if (copper <= 0) return "Free";
+        long p = copper / 1_000_000L;
+        long g = (copper % 1_000_000L) / 10_000L;
+        long s = (copper % 10_000L) / 100L;
+        long c = copper % 100L;
+        var parts = new List<string>(4);
+        if (p > 0) parts.Add($"{p}p");
+        if (g > 0) parts.Add($"{g}g");
+        if (s > 0) parts.Add($"{s}s");
+        if (c > 0 && p == 0 && g == 0) parts.Add($"{c}c");
+        return parts.Count > 0 ? string.Join(" ", parts) : "1c";
+    }
+
+    /// <summary>
+    /// Normalizes a boss, stage, or alias string into a lowercase hyphenated slug.
+    /// Returns an empty string when no alphanumeric characters are present.
+    /// </summary>
+    public static string NormalizeSlug(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        var sb = new System.Text.StringBuilder(text.Length);
+        bool prevDash = false;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (char.IsLetterOrDigit(c))
+            {
+                if (i > 0 && char.IsUpper(c) && char.IsLower(text[i - 1]) && !prevDash)
+                    sb.Append('-');
+                sb.Append(char.ToLowerInvariant(c));
+                prevDash = false;
+            }
+            else if (!prevDash && sb.Length > 0)
+            {
+                sb.Append('-');
+                prevDash = true;
+            }
+        }
+        return sb.ToString().Trim('-');
+    }
+
     public static bool IsCustomModRarity(int rare, int vanillaRarityCount) => rare >= vanillaRarityCount;
 
     /// <summary>

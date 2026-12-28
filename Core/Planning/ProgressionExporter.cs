@@ -110,7 +110,7 @@ public static class ProgressionExporter
         sb.AppendLine("# Terraria Progression Summary");
         sb.AppendLine();
         sb.AppendLine(spoilerSafe
-            ? "Spoiler-safe snapshot of world progression, installed mods, equipped gear, storage highlights, and currently obtainable items. Undefeated stages are hidden."
+            ? "Snapshot of world progression, installed mods, equipped gear, storage highlights, and currently obtainable items (undefeated stages hidden)."
             : "Snapshot of world progression, installed mods, equipped gear, storage highlights, and currently obtainable items.");
         sb.AppendLine();
 
@@ -174,7 +174,7 @@ public static class ProgressionExporter
             .ToList();
         if (storedGear.Count > 0)
         {
-            sb.AppendLine($"- Notable Relevant Gear Already Owned in Storage: {string.Join(", ", storedGear.Select(n => $"{n.DisplayName} ({n.ModName})"))}");
+            sb.AppendLine($"- Other Owned Gear in Storage: {string.Join(", ", storedGear.Select(n => $"{n.DisplayName} ({n.ModName})"))}");
         }
         sb.AppendLine();
 
@@ -237,7 +237,7 @@ public static class ProgressionExporter
         sb.AppendLine();
 
         // Live-obtainable catalog highlights
-        sb.AppendLine($"## 6. Verified Live-Obtainable Pool (Focus: {classFocus}, Total Non-Vanity Obtainable: {obtainable.Count})");
+        sb.AppendLine($"## 6. Obtainable Items (Focus: {classFocus}, Total Non-Vanity Obtainable: {obtainable.Count})");
         sb.AppendLine();
 
         AppendItemSection(sb, "Top Obtainable Weapons", mp,
@@ -449,7 +449,7 @@ public static class ProgressionExporter
             {
                 if (rec.Ingredients.Count == 0) continue;
                 bool matches = rec.Ingredients.All(x =>
-                    ProgressionGraph.ItemsById.TryGetValue(x.ItemType, out ItemNode ing) && ing.IsLiveObtainable);
+                    ProgressionGraph.GetIngredientOrGroupLiveSupply(x.ItemType, rec.AcceptedGroups) >= x.Stack);
                 if (!matches) continue;
 
                 string expectedLabel = $"Craft ({string.Join(" + ", rec.Ingredients.Take(2).Select(x => Lang.GetItemNameValue(x.ItemType)))})";

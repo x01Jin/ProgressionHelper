@@ -209,7 +209,10 @@ public sealed class PlannerConfig : ModConfig
         {
             MethodInfo saveMethod = typeof(ConfigManager).GetMethod(
                 "Save",
-                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public,
+                null,
+                new[] { typeof(ModConfig) },
+                null);
             saveMethod?.Invoke(null, new object[] { Instance });
         }
         catch { }

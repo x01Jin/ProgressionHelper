@@ -36,8 +36,28 @@ public sealed class PlannerBuildDoc
     [JsonIgnore] public string FilePath { get; set; } = "";
     [JsonIgnore] public string ResolvedStageKey { get; set; } = "start";
 
+    public void Normalize()
+    {
+        Id ??= "";
+        Name ??= "";
+        StageKey ??= "start";
+        StageAlias ??= "start";
+        ClassTag ??= "All";
+        Notes ??= "";
+        ExtraSections ??= new();
+        Weapons ??= new();
+        Armor ??= new();
+        Accessories ??= new();
+        Potions ??= new();
+        Food ??= new();
+    }
+
     public IEnumerable<string> AllItemIds() =>
-        Weapons.Concat(Armor).Concat(Accessories).Concat(Potions).Concat(Food)
+        (Weapons ?? Enumerable.Empty<string>())
+            .Concat(Armor ?? Enumerable.Empty<string>())
+            .Concat(Accessories ?? Enumerable.Empty<string>())
+            .Concat(Potions ?? Enumerable.Empty<string>())
+            .Concat(Food ?? Enumerable.Empty<string>())
             .Where(s => !string.IsNullOrWhiteSpace(s));
 }
 
@@ -106,6 +126,7 @@ public static class BuildStore
         {
             if (File.Exists(OverridesPath))
                 Overrides = JsonSerializer.Deserialize<PlannerOverridesDoc>(File.ReadAllText(OverridesPath), JsonOpts) ?? new PlannerOverridesDoc();
+            Overrides.ItemOverrides ??= new();
         }
         catch (Exception ex)
         {
@@ -119,7 +140,9 @@ public static class BuildStore
             try
             {
                 PlannerBuildDoc doc = JsonSerializer.Deserialize<PlannerBuildDoc>(File.ReadAllText(file), JsonOpts);
-                if (doc == null || string.IsNullOrWhiteSpace(doc.Name)) continue;
+                if (doc == null) continue;
+                doc.Normalize();
+                if (string.IsNullOrWhiteSpace(doc.Name)) continue;
 
                 doc.FilePath = file;
                 StageEntry stage = BossDiscovery.ResolveStage(doc.StageKey)
@@ -141,7 +164,7 @@ public static class BuildStore
             ProgressionGraph.RefreshLiveAvailability(force: true);
         }
 
-        LastStatusMessage = $"Reloaded {loaded} builds, {Overrides.ItemOverrides.Count} overrides, and theme.json.";
+        LastStatusMessage = $"Reloaded {loaded} {(loaded == 1 ? "build" : "builds")}, {Overrides.ItemOverrides.Count} {(Overrides.ItemOverrides.Count == 1 ? "override" : "overrides")}, and theme.json";
     }
 
     public static void ApplyItemOverrides()
@@ -181,10 +204,20 @@ public static class BuildStore
     public static void SaveBuildFile(PlannerBuildDoc doc)
     {
         EnsureDirectories();
+        doc.Normalize();
         if (string.IsNullOrEmpty(doc.FilePath))
         {
             string safe = BossDiscovery.NormalizeSlug(doc.StageAlias);
-            doc.FilePath = Path.Combine(BuildsDir, $"custom_{safe}_{DateTime.Now:yyyyMMdd_HHmmss}.json");
+            if (string.IsNullOrEmpty(safe)) safe = "build";
+            string baseName = $"custom_{safe}_{DateTime.Now:yyyyMMdd_HHmmss}";
+            string path = Path.Combine(BuildsDir, $"{baseName}.json");
+            int suffix = 1;
+            while (File.Exists(path))
+            {
+                path = Path.Combine(BuildsDir, $"{baseName}_{suffix}.json");
+                suffix++;
+            }
+            doc.FilePath = path;
         }
         File.WriteAllText(doc.FilePath, JsonSerializer.Serialize(doc, JsonOpts));
     }

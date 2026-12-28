@@ -169,6 +169,11 @@ public static class WorldSourceScanner
         if (NPC.downedPlantBoss) h |= 16;
         if (NPC.downedGolemBoss) h |= 32;
         if (NPC.downedMoonlord) h |= 64;
+        for (int i = 0; i < BossDiscovery.Stages.Count; i++)
+        {
+            if (BossDiscovery.Stages[i].IsDowned())
+                h = unchecked(h * 31 + i + 7);
+        }
         h ^= unchecked(Main.worldID * 397);
         return h;
     }
@@ -308,8 +313,8 @@ public static class WorldSourceScanner
         var repByKey = new Dictionary<long, TileRepresentative>(1024);
         var representatives = new List<TileRepresentative>(1024);
 
-        int maxX = Main.maxTilesX - 5;
-        int maxY = Main.maxTilesY - 5;
+        int maxX = Math.Min(Main.maxTilesX, Main.tile.Width) - 5;
+        int maxY = Math.Min(Main.maxTilesY, Main.tile.Height) - 5;
 
         for (int x = 5; x < maxX; x++)
         {

@@ -1,17 +1,17 @@
 [h1]Progression Helper[/h1]
 
-Progression Helper is a client-side mod that shows what weapons, armor, accessories, potions, and upgrades you can earn right now in your world without spoiling undefeated bosses.
+Progression Helper is a client-side mod that tracks your current world stage and filters weapons, armor, accessories, potions, tools, and materials down to what you can obtain right now across vanilla and modded packs.
 
-Modded Terraria packs add thousands of items, custom classes, conditional shops, and multi-stage events. Wikis spoil later bosses, and recipe browsers list every item in the modpack even when you cannot obtain it yet. Progression Helper reads your live world state and filters the catalog to what is reachable at your current stage.
+Instead of digging through full modpack item lists or guessing what unlocked after a boss kill, Progression Helper reads your active world state, storage, and installed mods in one window.
 
 [h2]Features[/h2]
 [list]
-[*][b]Spoiler-safe boss and event tracker.[/b] Lists bosses, mini-bosses, and events in order. Undefeated fights stay hidden as ??? while No Spoilers mode is active, and recurring events unlock higher-tier drops only when your world reaches them.
-[*][b]Live obtainable catalog.[/b] Filters weapons, armor, accessories, potions, tools, and materials to what is currently reachable through bosses, enemies, Town NPC shops, Traveling Merchant stock, fishing, Angler rewards, tree shaking, unlocked world chests, mining, crates, Shimmer, and crafting.
-[*][b]Class and weapon sub-type filters.[/b] Detects vanilla and modded classes automatically. Picking a class narrows the weapon type menu to match it (such as Minions, Whips, Sentries, and Active Summons for Summoner, or True Melee, Swords, Spears, Yoyos, Boomerangs, Flails, and Projectile Melee for Melee).
+[*][b]Boss and event tracker.[/b] Lists bosses, mini-bosses, and events in progression order, with an optional No Spoilers toggle that hides undefeated stages as ???. Recurring events unlock higher-tier drops only after your world reaches them.
+[*][b]Obtainable item catalog.[/b] Filters items to what is reachable at your current stage across drops, shops, fishing, world tiles, chests, crates, Shimmer, and crafting.
+[*][b]Class and weapon type filters.[/b] Detects vanilla and modded classes automatically and narrows the weapon type menu to match (such as Minion, Whip, Sentry, and Active Summon for Summoner, or True Melee, Swords, Spears, and Yoyos for Melee).
 [*][b]Owned item tracking.[/b] Scans your inventory, equipped gear, extra modded accessory slots, personal banks, Magic Storage, and base chests so you can see what you own and what is missing. Unlooted world chests do not count as owned.
 [*][b]Interactive acquisition graph.[/b] Opens a pan-and-zoom graph for any item showing crafting recipes, ingredients, mob drops with enemy sprites, Town NPC shops, loot bags, Shimmer transforms, and world tiles.
-[*][b]Grind planner and progression compass.[/b] Pin items to generate an Action Plan grouped by crafts, shop buys, mob farms, and raw materials. The Tools tab tracks your next boss gate, pickaxe and wings upgrades, permanent character upgrades, and custom JSON builds or themes.
+[*][b]Grind planner and progression compass.[/b] Pin items to build an Action Plan grouped by crafts, shop buys, mob farms, and materials. The Tools tab tracks your next boss gate, pickaxe and wings upgrades, permanent character upgrades, and custom JSON builds or themes.
 [/list]
 
 [h2]Dependencies[/h2]

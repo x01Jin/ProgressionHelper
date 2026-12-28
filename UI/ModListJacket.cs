@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Graphics;
@@ -36,6 +37,9 @@ public static class ModListJacket
     private static FieldInfo _uiTextScaleField;
     private static FieldInfo _uiTextSizeField;
     private static FieldInfo _uiTextIsLargeField;
+    private static readonly ConditionalWeakTable<UIElement, object> ModItemMatchCache = new();
+    private static readonly object MatchTrue = new();
+    private static readonly object MatchFalse = new();
     private static bool _loaded;
 
     private static float _lastTime = -1f;
@@ -200,6 +204,7 @@ public static class ModListJacket
         _uiTextScaleField = null;
         _uiTextSizeField = null;
         _uiTextIsLargeField = null;
+        ModItemMatchCache.Clear();
         _cachedFullHeader = null;
         _cachedTitleText = null;
         _cachedVersionText = null;
@@ -218,12 +223,19 @@ public static class ModListJacket
     {
         if (_uiModItemType == null || _getModName == null || self == null)
             return false;
+        if (ModItemMatchCache.TryGetValue(self, out object cached))
+            return ReferenceEquals(cached, MatchTrue);
         if (!_uiModItemType.IsInstanceOfType(self))
+        {
+            ModItemMatchCache.AddOrUpdate(self, MatchFalse);
             return false;
+        }
         try
         {
-            return _getModName.Invoke(self, null) is string name &&
-                   name.Equals("ProgressionHelper", StringComparison.Ordinal);
+            bool isOurs = _getModName.Invoke(self, null) is string name &&
+                          name.Equals("ProgressionHelper", StringComparison.Ordinal);
+            ModItemMatchCache.AddOrUpdate(self, isOurs ? MatchTrue : MatchFalse);
+            return isOurs;
         }
         catch
         {

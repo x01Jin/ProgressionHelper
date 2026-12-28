@@ -52,7 +52,7 @@ public sealed partial class PlannerUIState
             if (compCard.Bottom >= view.Y && compCard.Y <= view.Bottom)
             {
                 DrawFramedBox(sb, compCard, pal.CardBg, pal.Accent, useSlotFrame: false);
-                DrawCleanText(sb, "WHAT TO DO NEXT (LIVE PROGRESSION COMPASS)", new Vector2(compCard.X + 10, compCard.Y + 8), pal.Accent, 0.82f);
+                DrawCleanText(sb, "NEXT OBJECTIVES", new Vector2(compCard.X + 10, compCard.Y + 8), pal.Accent, 0.82f);
 
                 int cy = compCard.Y + 32;
                 // Next Boss row (spoiler-safe).
@@ -76,6 +76,7 @@ public sealed partial class PlannerUIState
                             if (!string.IsNullOrEmpty(fid))
                             {
                                 mp.Pin(fid);
+                                OwnershipScanner.ScanIfStale(player, 0, force: true);
                                 InvalidateGrindCache();
                                 SelectItem(compass.NextBossSummonItem, pushHistory: false);
                                 ShowToast($"Pinned summon item: {Lang.GetItemNameValue(compass.NextBossSummonItem)}");
@@ -94,6 +95,7 @@ public sealed partial class PlannerUIState
                     if (DrawButton(sb, pinPickBtn, "Inspect / Pin", pal, pal.Owned, mouse, leftClick && view.Contains(mouse)))
                     {
                         mp.Pin(compass.BestObtainablePickaxe.FullId);
+                        OwnershipScanner.ScanIfStale(player, 0, force: true);
                         InvalidateGrindCache();
                         SelectItem(compass.BestObtainablePickaxe.ItemType, pushHistory: false);
                         ShowToast($"Pinned {compass.BestObtainablePickaxe.DisplayName}");
@@ -114,6 +116,7 @@ public sealed partial class PlannerUIState
                     if (DrawButton(sb, pinWingBtn, "Inspect / Pin", pal, pal.Secondary, mouse, leftClick && view.Contains(mouse)))
                     {
                         mp.Pin(compass.BestObtainableWings.FullId);
+                        OwnershipScanner.ScanIfStale(player, 0, force: true);
                         InvalidateGrindCache();
                         SelectItem(compass.BestObtainableWings.ItemType, pushHistory: false);
                         ShowToast($"Pinned {compass.BestObtainableWings.DisplayName}");
@@ -149,8 +152,9 @@ public sealed partial class PlannerUIState
                             added++;
                         }
                     }
+                    OwnershipScanner.ScanIfStale(player, 0, force: true);
                     InvalidateGrindCache();
-                    ShowToast(added > 0 ? $"Pinned {added} missing permanent upgrades" : "All tracked permanent upgrades complete");
+                    ShowToast(added > 0 ? $"Pinned {added} missing permanent {(added == 1 ? "upgrade" : "upgrades")}" : "All tracked permanent upgrades complete");
                 }
 
                 int colW = (upgCard.Width - 24) / 2;
@@ -254,13 +258,13 @@ public sealed partial class PlannerUIState
             y += 38;
 
             Rectangle cleanAcqBtn = new(view.X + 2, y, fullW, 30);
-            if (DrawIconButton(sb, cleanAcqBtn, PlannerIconId.Trash, "Rebuild Acquired History From My Real Storage Only", pal, pal.Missing, mouse, leftClick && view.Contains(mouse)))
+            if (DrawIconButton(sb, cleanAcqBtn, PlannerIconId.Trash, "Rebuild Acquired History from Storage", pal, pal.Missing, mouse, leftClick && view.Contains(mouse)))
             {
                 mp.AcquiredItemIds.Clear();
                 OwnershipScanner.Reset();
                 OwnershipScanner.ScanIfStale(player, 0, force: true);
                 OnOwnershipChanged();
-                ShowToast($"Rebuilt Acquired history: {mp.AcquiredItemIds.Count} real owned items");
+                ShowToast($"Rebuilt Acquired history: {mp.AcquiredItemIds.Count} owned {(mp.AcquiredItemIds.Count == 1 ? "item" : "items")}");
             }
             y += 38;
 
@@ -271,7 +275,7 @@ public sealed partial class PlannerUIState
             {
                 DrawFramedBox(sb, diag, pal.CardBg, pal.Border, useSlotFrame: false);
                 int dy = diag.Y + 10;
-                DrawCleanText(sb, "LIVE MODPACK DIAGNOSTICS", new Vector2(diag.X + 12, dy), pal.Accent, 0.82f);
+                DrawCleanText(sb, "MODPACK DIAGNOSTICS", new Vector2(diag.X + 12, dy), pal.Accent, 0.82f);
                 dy += 24;
 
                 void Line(string label, string value, Color valCol)
@@ -289,7 +293,7 @@ public sealed partial class PlannerUIState
                 int downedStages = BossDiscovery.Stages.Count(s => s.Kind != StageKind.Start && s.IsDowned());
                 Line("Boss Integration:", BossDiscovery.UsedBossChecklist ? "BossChecklist API (Live)" : "Vanilla Fallback", BossDiscovery.UsedBossChecklist ? pal.Owned : pal.Accent);
                 Line("Discovered Stages:", $"{totalStages} total ({downedStages} downed)", Color.White);
-                Line("Town NPC Shops:", $"{townUnlocked}/{townTotal} NPCs able to spawn or moved in", pal.Owned);
+                Line("Town NPC Shops:", $"{townUnlocked}/{townTotal} available", pal.Owned);
                 Line("Indexed Items:", $"{ProgressionGraph.AllNodes.Count} ({liveObtainableCount} live obtainable, {vanityCount} vanity)", Color.White);
                 Line("Detected Classes:", Truncate(string.Join(", ", ProgressionGraph.AvailableClasses.Skip(1)), 38), pal.Secondary);
                 Line("Loaded Builds:", $"{BuildStore.Builds.Count} JSON profiles | {BuildStore.Overrides.ItemOverrides.Count} overrides", pal.Owned);
@@ -303,10 +307,14 @@ public sealed partial class PlannerUIState
             Rectangle mdBar = new(view.X + 2, y, fullW, 24);
             if (mdBar.Bottom >= view.Y && mdBar.Y <= view.Bottom)
             {
-                var exportClassOpts = new string[ProgressionGraph.AvailableClasses.Count + 1];
-                exportClassOpts[0] = "Auto";
-                for (int i = 0; i < ProgressionGraph.AvailableClasses.Count; i++)
-                    exportClassOpts[i + 1] = ProgressionGraph.AvailableClasses[i];
+                if (_cachedExportClassOpts == null || _cachedExportClassOpts.Length != ProgressionGraph.AvailableClasses.Count + 1)
+                {
+                    _cachedExportClassOpts = new string[ProgressionGraph.AvailableClasses.Count + 1];
+                    _cachedExportClassOpts[0] = "Auto";
+                    for (int i = 0; i < ProgressionGraph.AvailableClasses.Count; i++)
+                        _cachedExportClassOpts[i + 1] = ProgressionGraph.AvailableClasses[i];
+                }
+                string[] exportClassOpts = _cachedExportClassOpts;
                 _exportClassIdx = Math.Clamp(_exportClassIdx, 0, exportClassOpts.Length - 1);
                 string reqClass = _exportClassIdx == 0 ? "Auto" : exportClassOpts[_exportClassIdx];
 

@@ -72,15 +72,24 @@ public sealed partial class PlannerUIState : UIState
 {
     private static RasterizerState _scissorRasterizer;
     private static string _cachedVersionLabel;
+    private static int _hoveredTooltipItemType;
+    private static Item _hoveredTooltipItem;
 
     private static RasterizerState GetScissorRasterizer() =>
         _scissorRasterizer ??= new RasterizerState { ScissorTestEnable = true };
 
     public static void UnloadStatic()
     {
-        _scissorRasterizer?.Dispose();
+        RasterizerState scissor = _scissorRasterizer;
         _scissorRasterizer = null;
+        if (scissor != null && !Main.dedServ)
+        {
+            try { Main.QueueMainThreadAction(() => { try { scissor.Dispose(); } catch { } }); }
+            catch { }
+        }
         _cachedVersionLabel = null;
+        _hoveredTooltipItemType = 0;
+        _hoveredTooltipItem = null;
     }
 
     private PlannerTab _activeTab = PlannerTab.Obtainable;
@@ -132,8 +141,17 @@ public sealed partial class PlannerUIState : UIState
     private float _detailMaxScroll = 0f;
     private bool _stateLoadedForWorld = false;
 
-    // Cached filtered item list
+    // Cached filtered item list & per-frame UI caches
     private readonly List<ItemNode> _filteredItems = new();
+    private readonly List<StageEntry> _cachedFilteredStages = new();
+    private StageKindFilter _cachedStageFilter = (StageKindFilter)(-1);
+    private int _cachedStageSourceCount = -1;
+    private readonly Dictionary<string, int> _stageBuildCounts = new(StringComparer.OrdinalIgnoreCase);
+    private string[] _cachedClassOpts;
+    private string[] _cachedModOpts;
+    private string[] _cachedExportClassOpts;
+    private int _lastSavedStateHash;
+    private bool _hasSavedStateHash;
     private bool _dirty = true;
     private int _lastScrollValue = 0;
     private bool _prevLeftDown = false;
@@ -198,9 +216,39 @@ public sealed partial class PlannerUIState : UIState
         _dirty = true;
     }
 
-    private void SaveStateToPlayer(PlannerPlayer mp)
+    private int ComputeUiStateHash()
+    {
+        unchecked
+        {
+            int h = 17;
+            h = h * 31 + (int)_activeTab;
+            h = h * 31 + (int)_scopeMode;
+            h = h * 31 + (int)_ownFilter;
+            h = h * 31 + (int)_stageKindFilter;
+            h = h * 31 + (int)_catFilter;
+            h = h * 31 + (int)_sortMode;
+            h = h * 31 + (int)_sourceFilter;
+            h = h * 31 + (int)_grindView;
+            h = h * 31 + (_hideVanity ? 1 : 0);
+            h = h * 31 + (_includeUniversalForClass ? 1 : 0);
+            h = h * 31 + _classFilterIdx;
+            h = h * 31 + _modFilterIdx;
+            h = h * 31 + (_subFilter?.GetHashCode(StringComparison.OrdinalIgnoreCase) ?? 0);
+            h = h * 31 + (int)_windowOffset.X;
+            h = h * 31 + (int)_windowOffset.Y;
+            return h;
+        }
+    }
+
+    private void SaveStateToPlayerIfChanged(PlannerPlayer mp)
     {
         if (mp == null) return;
+        int hash = ComputeUiStateHash();
+        if (_hasSavedStateHash && hash == _lastSavedStateHash)
+            return;
+        _lastSavedStateHash = hash;
+        _hasSavedStateHash = true;
+
         mp.SavedTab = _activeTab.ToString();
         mp.SavedScope = _scopeMode.ToString();
         mp.SavedOwnFilter = _ownFilter.ToString();
@@ -247,7 +295,27 @@ public sealed partial class PlannerUIState : UIState
         _pendingDeleteTicks = 0;
         _itemHistory.Clear();
         _selectedItemType = 0;
+        _searchQuery = "";
+        _stageScroll = 0f;
+        _centerScroll = 0f;
+        _detailScroll = 0f;
+        _stageMaxScroll = 0f;
+        _centerMaxScroll = 0f;
+        _detailMaxScroll = 0f;
+        _toastText = "";
+        _toastTicks = 0;
+        _isDraggingEntryBtn = false;
+        _exportClassIdx = 0;
         _stateLoadedForWorld = false;
+        _hasSavedStateHash = false;
+        _cachedStageSourceCount = -1;
+        _cachedFilteredStages.Clear();
+        _stageBuildCounts.Clear();
+        _cachedClassOpts = null;
+        _cachedModOpts = null;
+        _cachedExportClassOpts = null;
+        _hoveredTooltipItemType = 0;
+        _hoveredTooltipItem = null;
         _cachedCompass = null;
         InvalidateGrindCache();
         _filteredItems.Clear();
@@ -550,20 +618,30 @@ public sealed partial class PlannerUIState : UIState
 
         _cachedVersionLabel ??= ProgressionHelper.Instance?.Version is Version ver
             ? (ver.Build >= 0 ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : $"v{ver.Major}.{ver.Minor}")
-            : "v0.2.0";
+            : "v0.2.1";
         int verX = header.X + 46 + (int)titleSz.X + 8;
         Vector2 verSz = FontAssets.MouseText.Value.MeasureString(_cachedVersionLabel) * 0.76f;
         DrawCleanText(sb, _cachedVersionLabel, new Vector2(verX, header.Y + 15), pal.Muted, 0.76f);
 
-        // Position top tabs after the version label.
-        int tabX = verX + Math.Max(44, (int)verSz.X + 12);
-        DrawTabButton(sb, new Rectangle(tabX, header.Y + 7, 114, 30), "Obtainable", PlannerTab.Obtainable, pal, paneMouse, paneLeftClick);
-        DrawTabButton(sb, new Rectangle(tabX + 120, header.Y + 7, 88, 30), "Builds", PlannerTab.Builds, pal, paneMouse, paneLeftClick);
-        DrawTabButton(sb, new Rectangle(tabX + 214, header.Y + 7, 112, 30), $"Grind ({mp.PinnedGrindIds.Count})", PlannerTab.GrindList, pal, paneMouse, paneLeftClick);
-        DrawTabButton(sb, new Rectangle(tabX + 332, header.Y + 7, 84, 30), "Tools", PlannerTab.Tools, pal, paneMouse, paneLeftClick);
-
-        // Right header controls
+        // Right header controls computed first so tabs never overlap at minimum window width.
         Rectangle closeBtn = new(header.Right - 38, header.Y + 7, 30, 30);
+        Rectangle spoilerBtn = new(closeBtn.X - 164, header.Y + 7, 156, 30);
+
+        int tabX = verX + Math.Max(42, (int)verSz.X + 10);
+        int tabGap = 6;
+        int availTabW = Math.Max(260, spoilerBtn.X - 8 - tabX);
+        float tabScale = availTabW < 416 ? (float)(availTabW - tabGap * 3) / 398f : 1f;
+        int t1W = Math.Max(78, (int)(114 * tabScale));
+        int t2W = Math.Max(60, (int)(88 * tabScale));
+        int t3W = Math.Max(76, (int)(112 * tabScale));
+        int t4W = Math.Max(58, (int)(84 * tabScale));
+        int tabsEndX = tabX + t1W + tabGap + t2W + tabGap + t3W + tabGap + t4W;
+
+        DrawTabButton(sb, new Rectangle(tabX, header.Y + 7, t1W, 30), "Obtainable", PlannerTab.Obtainable, pal, paneMouse, paneLeftClick);
+        DrawTabButton(sb, new Rectangle(tabX + t1W + tabGap, header.Y + 7, t2W, 30), "Builds", PlannerTab.Builds, pal, paneMouse, paneLeftClick);
+        DrawTabButton(sb, new Rectangle(tabX + t1W + t2W + tabGap * 2, header.Y + 7, t3W, 30), $"Grind ({mp.PinnedGrindIds.Count})", PlannerTab.GrindList, pal, paneMouse, paneLeftClick);
+        DrawTabButton(sb, new Rectangle(tabX + t1W + t2W + t3W + tabGap * 3, header.Y + 7, t4W, 30), "Tools", PlannerTab.Tools, pal, paneMouse, paneLeftClick);
+
         if (DrawButton(sb, closeBtn, "X", pal, pal.Missing, paneMouse, paneLeftClick))
         {
             SoundEngine.PlaySound(SoundID.MenuClose);
@@ -571,7 +649,6 @@ public sealed partial class PlannerUIState : UIState
             return;
         }
 
-        Rectangle spoilerBtn = new(closeBtn.X - 164, header.Y + 7, 156, 30);
         bool spHover = spoilerBtn.Contains(paneMouse);
         Color spBorder = mp.ProgressionMode ? pal.Owned : pal.Missing;
         Color spBg = spHover ? Blend(pal.CardBg, spBorder, 0.24f) : Blend(pal.CardBg, spBorder, 0.10f);
@@ -591,7 +668,7 @@ public sealed partial class PlannerUIState : UIState
 
         // Draggable header zones
         Rectangle dragZone1 = new(header.X, header.Y, tabX - header.X - 4, header.Height);
-        Rectangle dragZone2 = new(tabX + 420, header.Y, Math.Max(0, spoilerBtn.X - (tabX + 420) - 4), header.Height);
+        Rectangle dragZone2 = new(tabsEndX + 4, header.Y, Math.Max(0, spoilerBtn.X - (tabsEndX + 4) - 4), header.Height);
         if (paneLeftClick && (dragZone1.Contains(mouse) || (dragZone2.Width > 8 && dragZone2.Contains(mouse))))
         {
             int tick = (int)Main.GameUpdateCount;
@@ -655,8 +732,8 @@ public sealed partial class PlannerUIState : UIState
         else
             DrawActiveDropdownOverlay(sb, pal, mouse, leftClick, scrollDelta);
 
-        // Keep player UI filters and window offset persisted across ticks
-        SaveStateToPlayer(mp);
+        // Persist player UI filters and window offset only when changed
+        SaveStateToPlayerIfChanged(mp);
 
         if (_toastTicks > 0 && !string.IsNullOrEmpty(_toastText))
         {
@@ -686,11 +763,29 @@ public sealed partial class PlannerUIState : UIState
         Rectangle listRect = new(pane.X + 6, fy + 30, pane.Width - 18, pane.Height - (fy - pane.Y) - 68);
         Rectangle sbTrack = new(listRect.Right + 2, listRect.Y, 6, listRect.Height);
 
-        var stages = BossDiscovery.Stages.Where(s =>
-            _stageKindFilter == StageKindFilter.All ||
-            (_stageKindFilter == StageKindFilter.Bosses && (s.Kind == StageKind.Start || s.Kind == StageKind.Boss || s.Kind == StageKind.Miniboss)) ||
-            (_stageKindFilter == StageKindFilter.Events && (s.Kind == StageKind.Start || s.Kind == StageKind.Event))
-        ).ToList();
+        if (_cachedStageFilter != _stageKindFilter || _cachedStageSourceCount != BossDiscovery.Stages.Count)
+        {
+            _cachedStageFilter = _stageKindFilter;
+            _cachedStageSourceCount = BossDiscovery.Stages.Count;
+            _cachedFilteredStages.Clear();
+            for (int i = 0; i < BossDiscovery.Stages.Count; i++)
+            {
+                StageEntry s = BossDiscovery.Stages[i];
+                if (_stageKindFilter == StageKindFilter.All ||
+                    (_stageKindFilter == StageKindFilter.Bosses && (s.Kind == StageKind.Start || s.Kind == StageKind.Boss || s.Kind == StageKind.Miniboss)) ||
+                    (_stageKindFilter == StageKindFilter.Events && (s.Kind == StageKind.Start || s.Kind == StageKind.Event)))
+                    _cachedFilteredStages.Add(s);
+            }
+        }
+        List<StageEntry> stages = _cachedFilteredStages;
+
+        _stageBuildCounts.Clear();
+        for (int i = 0; i < BuildStore.Builds.Count; i++)
+        {
+            string sk = BuildStore.Builds[i].ResolvedStageKey;
+            if (!string.IsNullOrEmpty(sk))
+                _stageBuildCounts[sk] = _stageBuildCounts.TryGetValue(sk, out int c) ? c + 1 : 1;
+        }
 
         int rowH = 42;
         _stageContentHeight = stages.Count * (rowH + 4);
@@ -750,16 +845,12 @@ public sealed partial class PlannerUIState : UIState
                     DrawCleanText(sb, Truncate(sub, 20), new Vector2(iconBox.Right + 7, row.Y + 23), pal.Muted, 0.72f);
 
                     // Build count badge on non-hidden stages that have builds
-                    if (!hidden)
+                    if (!hidden && _stageBuildCounts.TryGetValue(st.Key, out int bCount) && bCount > 0)
                     {
-                        int bCount = BuildStore.Builds.Count(b => b.ResolvedStageKey.Equals(st.Key, StringComparison.OrdinalIgnoreCase));
-                        if (bCount > 0)
-                        {
-                            Rectangle badge = new(row.Right - 40, row.Y + 12, 18, 18);
-                            DrawSolidRect(sb, badge, Blend(pal.BgDark, pal.Accent, 0.25f));
-                            DrawBorder(sb, badge, pal.Accent);
-                            DrawCleanTextCentered(sb, bCount.ToString(), badge, pal.Accent, 0.72f);
-                        }
+                        Rectangle badge = new(row.Right - 40, row.Y + 12, 18, 18);
+                        DrawSolidRect(sb, badge, Blend(pal.BgDark, pal.Accent, 0.25f));
+                        DrawBorder(sb, badge, pal.Accent);
+                        DrawCleanTextCentered(sb, bCount.ToString(), badge, pal.Accent, 0.72f);
                     }
 
                     if (downed && st.Kind != StageKind.Start)
@@ -779,8 +870,15 @@ public sealed partial class PlannerUIState : UIState
 
         DrawScrollbar(sb, sbTrack, _stageScroll, _stageContentHeight, listRect.Height, pal);
 
-        int totalTrackable = BossDiscovery.Stages.Count(s => s.Kind != StageKind.Start);
-        int downedCount = BossDiscovery.Stages.Count(s => s.Kind != StageKind.Start && s.IsDowned());
+        int totalTrackable = 0;
+        int downedCount = 0;
+        for (int i = 0; i < BossDiscovery.Stages.Count; i++)
+        {
+            StageEntry s = BossDiscovery.Stages[i];
+            if (s.Kind == StageKind.Start) continue;
+            totalTrackable++;
+            if (s.IsDowned()) downedCount++;
+        }
         float pct = totalTrackable > 0 ? (float)downedCount / totalTrackable : 0f;
 
         Rectangle progBar = new(pane.X + 8, pane.Bottom - 28, pane.Width - 16, 20);
@@ -1011,10 +1109,14 @@ public sealed partial class PlannerUIState : UIState
         if (itemType <= 0 || itemType >= ItemLoader.ItemCount) return;
         try
         {
-            Item hover = ContentSamples.ItemsByType != null && ContentSamples.ItemsByType.TryGetValue(itemType, out Item cs)
-                ? cs.Clone() : new Item(itemType);
-            Main.HoverItem = hover;
-            Main.hoverItemName = hover.Name;
+            if (_hoveredTooltipItemType != itemType || _hoveredTooltipItem == null || _hoveredTooltipItem.type != itemType)
+            {
+                _hoveredTooltipItem = ContentSamples.ItemsByType != null && ContentSamples.ItemsByType.TryGetValue(itemType, out Item cs)
+                    ? cs.Clone() : new Item(itemType);
+                _hoveredTooltipItemType = itemType;
+            }
+            Main.HoverItem = _hoveredTooltipItem;
+            Main.hoverItemName = _hoveredTooltipItem.Name;
         }
         catch { }
     }
@@ -1024,11 +1126,15 @@ public sealed partial class PlannerUIState : UIState
         Matrix uiMatrix = Main.UIScaleMatrix;
         Vector2 tl = Vector2.Transform(new Vector2(clipUI.X, clipUI.Y), uiMatrix);
         Vector2 br = Vector2.Transform(new Vector2(clipUI.Right, clipUI.Bottom), uiMatrix);
-        Rectangle scissor = new(
-            Math.Clamp((int)tl.X, 0, sb.GraphicsDevice.Viewport.Width),
-            Math.Clamp((int)tl.Y, 0, sb.GraphicsDevice.Viewport.Height),
-            Math.Max(1, (int)(br.X - tl.X)),
-            Math.Max(1, (int)(br.Y - tl.Y)));
+        int vpW = sb.GraphicsDevice.Viewport.Width;
+        int vpH = sb.GraphicsDevice.Viewport.Height;
+        int x0 = Math.Clamp((int)tl.X, 0, vpW);
+        int y0 = Math.Clamp((int)tl.Y, 0, vpH);
+        int x1 = Math.Clamp((int)br.X, 0, vpW);
+        int y1 = Math.Clamp((int)br.Y, 0, vpH);
+        if (x1 <= x0 || y1 <= y0)
+            return;
+        Rectangle scissor = new(x0, y0, x1 - x0, y1 - y0);
 
         sb.End();
         Rectangle prev = sb.GraphicsDevice.ScissorRectangle;

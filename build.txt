@@ -1,6 +1,6 @@
 displayName = Progression Helper
 author = x01Jin
-version = 0.2.0
+version = 0.2.1
 side = Client
 homepage = https://github.com/x01Jin/ProgressionHelper
 modReferences = BossChecklist

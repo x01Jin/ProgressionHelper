@@ -8,20 +8,7 @@ namespace ProgressionHelper.Core;
 
 public static partial class GrindPlanner
 {
-    public static string FormatCoins(int copper)
-    {
-        if (copper <= 0) return "Free";
-        int p = copper / 1000000;
-        int g = (copper % 1000000) / 10000;
-        int s = (copper % 10000) / 100;
-        int c = copper % 100;
-        var parts = new List<string>();
-        if (p > 0) parts.Add($"{p}p");
-        if (g > 0) parts.Add($"{g}g");
-        if (s > 0) parts.Add($"{s}s");
-        if (c > 0 && p == 0 && g == 0) parts.Add($"{c}c");
-        return parts.Count > 0 ? string.Join(" ", parts) : "1c";
-    }
+    public static string FormatCoins(long copper) => ProgressionRules.FormatCoins(copper);
 
     /// <summary>
     /// Builds a cycle-safe acquisition tree for an item.
@@ -34,11 +21,11 @@ public static partial class GrindPlanner
     }
 
     private static GrindTreeNode BuildTreeRecursive(
-        int itemType, int requiredCount, PlannerPlayer mp, bool progMode, int depth, int maxDepth, HashSet<int> visited, bool expandOwned)
+        int itemType, int requiredCount, PlannerPlayer mp, bool progMode, int depth, int maxDepth, HashSet<int> visited, bool expandOwned, int? ownedOverride = null)
     {
         ProgressionGraph.ItemsById.TryGetValue(itemType, out ItemNode node);
         OwnershipInfo own = OwnershipScanner.Get(itemType, mp);
-        int owned = own.TotalOwnedNow;
+        int owned = ownedOverride ?? own.TotalOwnedNow;
         bool isComplete = owned >= requiredCount;
 
         var tree = new GrindTreeNode
@@ -135,7 +122,9 @@ public static partial class GrindPlanner
                 foreach (var (ingType, ingStack) in bestRecipe.Ingredients)
                 {
                     int totalIngNeed = ingStack * craftsNeeded;
-                    tree.Children.Add(BuildTreeRecursive(ingType, totalIngNeed, mp, progMode, depth + 1, maxDepth, visited, expandOwned));
+                    int resolvedIng = ProgressionGraph.ResolveBestGroupItem(ingType, bestRecipe.AcceptedGroups, mp);
+                    int groupOwned = ProgressionGraph.GetOwnedForIngredientOrGroup(ingType, bestRecipe.AcceptedGroups, mp);
+                    tree.Children.Add(BuildTreeRecursive(resolvedIng, totalIngNeed, mp, progMode, depth + 1, maxDepth, visited, expandOwned, ownedOverride: groupOwned));
                 }
                 visited.Remove(itemType);
             }
@@ -297,7 +286,7 @@ public static partial class GrindPlanner
         return false;
     }
 
-    private static RecipeSourceInfo SelectBestRecipe(
+    internal static RecipeSourceInfo SelectBestRecipe(
         ItemNode node,
         PlannerPlayer mp,
         bool progMode,
@@ -307,6 +296,7 @@ public static partial class GrindPlanner
         if (node == null || node.Recipes.Count == 0) return null;
         RecipeSourceInfo best = null;
         int bestScore = int.MinValue;
+        bool hardMode = Main.hardMode;
 
         foreach (RecipeSourceInfo rec in node.Recipes)
         {
@@ -315,6 +305,14 @@ public static partial class GrindPlanner
             bool reversible = IsReversibleConversionRecipe(node.ItemType, rec);
             if (reversible && !allowReversible)
                 continue;
+
+            if (progMode)
+            {
+                if (!ProgressionGraph.AreRecipeTilesLiveObtainable(rec.RequiredTiles, hardMode))
+                    continue;
+                if (!ProgressionGraph.AreRecipeProgressConditionsMet(rec.Conditions))
+                    continue;
+            }
 
             int score = 0;
             bool allLive = true;
@@ -327,7 +325,7 @@ public static partial class GrindPlanner
                     hitsAncestor = true;
                     break;
                 }
-                if (progMode && ProgressionGraph.ItemsById.TryGetValue(ingType, out ItemNode ing) && !ing.IsLiveObtainable)
+                if (progMode && ProgressionGraph.GetIngredientOrGroupLiveSupply(ingType, rec.AcceptedGroups) < reqStack)
                     allLive = false;
                 int owned = ProgressionGraph.GetOwnedForIngredientOrGroup(ingType, rec.AcceptedGroups, mp);
                 if (owned >= reqStack) score += 16;
@@ -528,13 +526,10 @@ public static partial class GrindPlanner
 
         int nextSummon = nextBoss?.SpawnItems.FirstOrDefault(id => id > 0) ?? 0;
 
-        int curPick = 35;
+        int curPick = OwnershipScanner.GetMaxOwnedPickPower(player, defaultPower: 35);
         bool hasWings = false;
         if (player != null)
         {
-            foreach (Item it in player.inventory)
-                if (it != null && !it.IsAir && it.pick > curPick) curPick = it.pick;
-
             // Check live Terraria wing state (covers WingSlotExtra & all ModAccessorySlots) + armor + extra slots
             if (player.wings > 0 || player.wingsLogic > 0)
                 hasWings = true;

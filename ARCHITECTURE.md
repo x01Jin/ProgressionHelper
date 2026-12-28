@@ -31,12 +31,12 @@ Progression Helper splits game-state analysis (`Core/`) from UI drawing and inpu
 
 - `ProgressionRules.cs` holds the pure, Terraria-independent progression rules shared by the runtime graph and the test suite: finite-supply recipe math, world-tile supply thresholds, crate and lockbox tier gating, Pre-Hardmode chest guards, and static flag/zone classifiers.
 - `ProgressionGraph.cs` runs once in `PostAddRecipes` to index `ContentSamples.ItemsByType`, `Main.ItemDropsDB`, `NPCShopDatabase`, `Main.recipe`, Shimmer transforms, banner-to-NPC bindings, dynamic sources, multi-tier event stages, and boss-minion links.
-- `ProgressionGraph.Live.cs` recomputes live obtainability (`RefreshLiveAvailability`) with `ModItem.CanUseItem` checks, cached per-NPC Bestiary metadata, unified `IsConditionReachableLive(Condition)` evaluation, `ModNPC.CanTownNPCSpawn`, biome-aware shop probing, finite-supply 14-pass fixed-point propagation, and spoiler-safe lock reasons.
+- `ProgressionGraph.Live.cs` recomputes live obtainability (`RefreshLiveAvailability`) with `ModItem.CanUseItem` checks, cached per-NPC Bestiary metadata, unified `IsConditionReachableLive(Condition)` evaluation, `ModNPC.CanTownNPCSpawn`, biome-aware shop probing with `ModifyActiveShop` removal tracking, deterministic Traveling Merchant probing, finite-supply 14-pass fixed-point propagation, and spoiler-safe lock reasons.
 - `ProgressionGraph.Classification.cs` resolves weapon classes through `DamageClass.CountsAsClass` and `GetModifierInheritance`, assigns class-aware weapon sub-types, propagates armor-set classes, detects vanity items, and parses scripted reward tooltips.
 
 #### `tests/`
 
-- `tests/ProgressionHelper.Tests/` runs standalone xUnit regression and invariant tests directly against `IlCfgEngine.cs` and `ProgressionRules.cs` in both Debug and Release configurations (excluded from `.tmod` packaging and run automatically in CI).
+- `tests/ProgressionHelper.Tests/` runs standalone xUnit regression and invariant tests directly against `IlCfgEngine.cs`, `ProgressionRules.cs`, and `ModListJacketMath.cs` in both Debug and Release configurations (excluded from `.tmod` packaging and run automatically in CI).
 
 #### `Core/Planning/`
 
@@ -54,7 +54,8 @@ Progression Helper splits game-state analysis (`Core/`) from UI drawing and inpu
 
 - `PlannerSystem.cs` handles `PostAddRecipes`, world load/unload, UI layer insertion, Escape/Inventory key closing, and `PlannerChestTracker` (`GlobalTile`).
 - `PlannerAssets.cs` loads textures asynchronously and releases them on unload.
-- `ModListJacket.cs` hooks `UIPanel.DrawSelf` and `UIModItem.Draw` through `MonoModHooks` to draw the animated Midnight Gold mod card and floating book icon in tModLoader's Mods List.
+- `ModListJacket.cs` hooks `UIPanel.DrawSelf`, `UIModItem.Draw`, `UIText.DrawSelf`, and `UIModStateText.DrawSelf` through `MonoModHooks` to draw the animated Midnight Gold mod card, floating book icon, styled title and version tag, and glowing emerald `Enabled` badge in tModLoader's Mods List.
+- `ModListJacketMath.cs` holds the pure, Terraria-independent title/version split and color animation math tested by `ModListJacketMathTests.cs`.
 - `PlannerUI.cs` owns `PlannerUIState` lifecycle, the floating book button, top bar, boss timeline, and shared drawing helpers.
 - `PlannerUI.Obtainable.cs` drives the class, sub-type, and source filter pipeline, search, sorting, and virtualized item grid.
 - `PlannerUI.Builds.cs` draws the build browser and inline build editor.

@@ -106,9 +106,7 @@ public sealed class AcquisitionGraph
     public float BoundsMinY { get; set; }
     public float BoundsMaxX { get; set; }
     public float BoundsMaxY { get; set; }
-    public int CraftNodeCount { get; set; }
     public int MobSourceCount { get; set; }
-    public int MissingItemCount { get; set; }
 }
 
 public sealed class CraftActionStep
@@ -132,7 +130,7 @@ public sealed class NpcBuyGroup
 {
     public string NpcName { get; init; } = "";
     public List<NpcBuyItem> Items { get; } = new();
-    public int TotalCopper => Items.Sum(i => i.UnitPriceCopper * i.CountNeeded);
+    public long TotalCopper => Items.Sum(i => (long)i.UnitPriceCopper * i.CountNeeded);
 }
 
 public sealed class MobFarmItem

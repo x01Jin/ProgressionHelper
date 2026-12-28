@@ -223,19 +223,21 @@ public sealed partial class PlannerUIState
                 {
                     bool npcAvail = ProgressionGraph.IsTownNpcLiveAvailable(s.NpcType);
                     bool met = npcAvail && ProgressionGraph.IsShopLiveUnlocked(s, node, Main.hardMode);
+                    bool hideNpc = mp.ProgressionMode && !npcAvail;
                     string priceTxt = s.PriceCopper > 0 ? $" {GrindPlanner.FormatCoins(s.PriceCopper)}" : "";
                     string stateTxt = met ? "In Stock" : (!npcAvail ? "NPC Locked" : "Locked");
-                    DrawCleanText(sb, Truncate($"{s.NpcName}{priceTxt} ({stateTxt})", 34),
+                    string shopLine = hideNpc ? "??? (Locked NPC)" : $"{s.NpcName}{priceTxt} ({stateTxt})";
+                    DrawCleanText(sb, Truncate(shopLine, 34),
                         new Vector2(detailRect.X + 8, y), met ? pal.Owned : pal.Muted, 0.74f);
                     y += 19;
                 }
                 y += 6;
             }
 
-            // Dynamic Native Sources (Traveling Merchant, Fishing, Angler Quest Rewards)
+            // Dynamic Native Sources (Traveling Merchant, Fishing, Angler Quest Rewards, Tree Shaking)
             if (node.DynamicSources.Count > 0)
             {
-                DrawCleanText(sb, "-- World / Quest / Travel Sources --", new Vector2(detailRect.X + 4, y), pal.Accent, 0.78f);
+                DrawCleanText(sb, "-- World & Quest Sources --", new Vector2(detailRect.X + 4, y), pal.Accent, 0.78f);
                 y += 20;
                 foreach (DynamicSourceEntry dyn in node.DynamicSources.Take(4))
                 {
@@ -285,89 +287,112 @@ public sealed partial class PlannerUIState
             // Shimmer
             if (node.ShimmerFrom.Count > 0)
             {
-                DrawCleanText(sb, "-- Shimmer From --", new Vector2(detailRect.X + 4, y), pal.Secondary, 0.78f);
-                y += 20;
-                foreach (int srcId in node.ShimmerFrom.Take(5))
+                var visibleShimmer = node.ShimmerFrom
+                    .Where(srcId => !mp.ProgressionMode ||
+                                    (ProgressionGraph.ItemsById.TryGetValue(srcId, out ItemNode sn) &&
+                                     sn.IsLiveObtainable &&
+                                     !ProgressionGraph.IsShimmerTransformLockedLive(srcId)))
+                    .Take(5)
+                    .ToList();
+                if (visibleShimmer.Count > 0)
                 {
-                    Rectangle r = new(detailRect.X + 4, y, detailRect.Width - 8, 24);
-                    bool h = r.Contains(mouse) && detailRect.Contains(mouse);
-                    if (h)
+                    DrawCleanText(sb, "-- Shimmer From --", new Vector2(detailRect.X + 4, y), pal.Secondary, 0.78f);
+                    y += 20;
+                    foreach (int srcId in visibleShimmer)
                     {
-                        DrawSolidRect(sb, r, Blend(pal.CardBg, pal.Secondary, 0.28f));
-                        hoveredSubItem = srcId;
-                        if (leftClick) clickNavigateId = srcId;
+                        Rectangle r = new(detailRect.X + 4, y, detailRect.Width - 8, 24);
+                        bool h = r.Contains(mouse) && detailRect.Contains(mouse);
+                        if (h)
+                        {
+                            DrawSolidRect(sb, r, Blend(pal.CardBg, pal.Secondary, 0.28f));
+                            hoveredSubItem = srcId;
+                            if (leftClick) clickNavigateId = srcId;
+                        }
+                        DrawItemIcon(sb, srcId, new Rectangle(r.X + 2, r.Y + 2, 20, 20));
+                        DrawCleanText(sb, Truncate(Lang.GetItemNameValue(srcId), 28), new Vector2(r.X + 26, r.Y + 3), Color.White, 0.76f);
+                        y += 25;
                     }
-                    DrawItemIcon(sb, srcId, new Rectangle(r.X + 2, r.Y + 2, 20, 20));
-                    DrawCleanText(sb, Truncate(Lang.GetItemNameValue(srcId), 28), new Vector2(r.X + 26, r.Y + 3), Color.White, 0.76f);
-                    y += 25;
+                    y += 6;
                 }
-                y += 6;
             }
 
             // Crafting Recipes
             if (node.Recipes.Count > 0)
             {
-                DrawSolidRect(sb, new Rectangle(detailRect.X + 4, y, detailRect.Width - 8, 1), pal.Border * 0.5f);
-                y += 6;
-                DrawCleanText(sb, $"-- Crafting ({node.Recipes.Count}) --", new Vector2(detailRect.X + 4, y), pal.Accent, 0.78f);
+                bool hardMode = Main.hardMode;
+                var visibleRecipes = mp.ProgressionMode
+                    ? node.Recipes.Where(r =>
+                        ProgressionGraph.AreRecipeTilesLiveObtainable(r.RequiredTiles, hardMode) &&
+                        ProgressionGraph.AreRecipeProgressConditionsMet(r.Conditions) &&
+                        r.Ingredients.All(ing => ProgressionGraph.GetIngredientOrGroupLiveSupply(ing.ItemType, r.AcceptedGroups) > 0))
+                        .ToList()
+                    : node.Recipes;
 
-                // Pin missing ingredients for the primary recipe (honoring RecipeGroups like Any Wood / Any Iron Bar).
-                Rectangle pinMatsBtn = new(detailRect.Right - 108, y - 2, 102, 20);
-                if (DrawButton(sb, pinMatsBtn, "Pin Missing", pal, pal.Secondary, mouse, leftClick && detailRect.Contains(mouse)))
+                if (visibleRecipes.Count > 0)
                 {
-                    int added = 0;
-                    RecipeSourceInfo primaryRec = node.Recipes[0];
-                    foreach (var (ingType, reqStack) in primaryRec.Ingredients)
+                    DrawSolidRect(sb, new Rectangle(detailRect.X + 4, y, detailRect.Width - 8, 1), pal.Border * 0.5f);
+                    y += 6;
+                    DrawCleanText(sb, $"-- Crafting ({visibleRecipes.Count}) --", new Vector2(detailRect.X + 4, y), pal.Accent, 0.78f);
+
+                    // Pin missing ingredients for the best live recipe (honoring RecipeGroups like Any Wood / Any Iron Bar).
+                    Rectangle pinMatsBtn = new(detailRect.Right - 108, y - 2, 102, 20);
+                    if (DrawButton(sb, pinMatsBtn, "Pin Missing", pal, pal.Secondary, mouse, leftClick && detailRect.Contains(mouse)))
                     {
-                        if (ProgressionGraph.GetOwnedForIngredientOrGroup(ingType, primaryRec.AcceptedGroups, mp) < reqStack)
+                        int added = 0;
+                        RecipeSourceInfo primaryRec = GrindPlanner.SelectBestRecipe(node, mp, mp.ProgressionMode) ?? visibleRecipes[0];
+                        foreach (var (ingType, reqStack) in primaryRec.Ingredients)
                         {
-                            string fid = ProgressionGraph.GetFullId(ingType);
-                            if (!string.IsNullOrEmpty(fid))
+                            if (ProgressionGraph.GetOwnedForIngredientOrGroup(ingType, primaryRec.AcceptedGroups, mp) < reqStack)
                             {
-                                mp.Pin(fid);
-                                added++;
+                                int targetIng = ProgressionGraph.ResolveBestGroupItem(ingType, primaryRec.AcceptedGroups, mp);
+                                string fid = ProgressionGraph.GetFullId(targetIng);
+                                if (!string.IsNullOrEmpty(fid))
+                                {
+                                    mp.Pin(fid);
+                                    added++;
+                                }
                             }
                         }
+                        OwnershipScanner.ScanIfStale(Main.LocalPlayer, 0, force: true);
+                        InvalidateGrindCache();
+                        ShowToast(added > 0 ? $"Pinned {added} missing {(added == 1 ? "ingredient" : "ingredients")} to Grind Planner" : "You already have all ingredients");
                     }
-                    OwnershipScanner.ScanIfStale(Main.LocalPlayer, 0, force: true);
-                    InvalidateGrindCache();
-                    ShowToast(added > 0 ? $"Pinned {added} missing ingredients to Grind Planner" : "You already have all ingredients");
-                }
 
-                y += 22;
-                int recNum = 0;
-                foreach (RecipeSourceInfo rec in node.Recipes.Take(4))
-                {
-                    recNum++;
-                    string stations = rec.RequiredTiles.Count == 0
-                        ? "By Hand"
-                        : string.Join(", ", rec.RequiredTiles.Select(ProgressionGraph.GetStationName));
-                    DrawCleanText(sb, Truncate($"#{recNum}: {stations}", 33), new Vector2(detailRect.X + 6, y), pal.Secondary, 0.74f);
-                    y += 19;
-
-                    foreach (var (ingType, reqStack) in rec.Ingredients)
+                    y += 22;
+                    int recNum = 0;
+                    foreach (RecipeSourceInfo rec in visibleRecipes.Take(4))
                     {
-                        Rectangle row = new(detailRect.X + 6, y, detailRect.Width - 12, 24);
-                        bool h = row.Contains(mouse) && detailRect.Contains(mouse);
-                        if (h)
+                        recNum++;
+                        string stations = rec.RequiredTiles.Count == 0
+                            ? "By Hand"
+                            : string.Join(", ", rec.RequiredTiles.Select(ProgressionGraph.GetStationName));
+                        DrawCleanText(sb, Truncate($"#{recNum}: {stations}", 33), new Vector2(detailRect.X + 6, y), pal.Secondary, 0.74f);
+                        y += 19;
+
+                        foreach (var (ingType, reqStack) in rec.Ingredients)
                         {
-                            DrawSolidRect(sb, row, Blend(pal.CardBg, pal.Accent, 0.22f));
-                            hoveredSubItem = ingType;
-                            if (leftClick) clickNavigateId = ingType;
+                            Rectangle row = new(detailRect.X + 6, y, detailRect.Width - 12, 24);
+                            bool h = row.Contains(mouse) && detailRect.Contains(mouse);
+                            if (h)
+                            {
+                                DrawSolidRect(sb, row, Blend(pal.CardBg, pal.Accent, 0.22f));
+                                hoveredSubItem = ingType;
+                                if (leftClick) clickNavigateId = ingType;
+                            }
+
+                            int ownedCount = ProgressionGraph.GetOwnedForIngredientOrGroup(ingType, rec.AcceptedGroups, mp);
+                            Color cntCol = ownedCount >= reqStack ? pal.Owned
+                                : ownedCount > 0 ? pal.Accent : pal.Missing;
+
+                            DrawItemIcon(sb, ingType, new Rectangle(row.X + 2, row.Y + 2, 20, 20));
+                            DrawCleanText(sb, Truncate(Lang.GetItemNameValue(ingType), 20), new Vector2(row.X + 26, row.Y + 3), Color.White, 0.74f);
+                            string qty = $"{ownedCount}/{reqStack}";
+                            Vector2 qsz = FontAssets.MouseText.Value.MeasureString(qty) * 0.74f;
+                            DrawCleanText(sb, qty, new Vector2(row.Right - qsz.X - 4, row.Y + 3), cntCol, 0.74f);
+                            y += 25;
                         }
-
-                        int ownedCount = ProgressionGraph.GetOwnedForIngredientOrGroup(ingType, rec.AcceptedGroups, mp);
-                        Color cntCol = ownedCount >= reqStack ? pal.Owned
-                            : ownedCount > 0 ? pal.Accent : pal.Missing;
-
-                        DrawItemIcon(sb, ingType, new Rectangle(row.X + 2, row.Y + 2, 20, 20));
-                        DrawCleanText(sb, Truncate(Lang.GetItemNameValue(ingType), 20), new Vector2(row.X + 26, row.Y + 3), Color.White, 0.74f);
-                        string qty = $"{ownedCount}/{reqStack}";
-                        Vector2 qsz = FontAssets.MouseText.Value.MeasureString(qty) * 0.74f;
-                        DrawCleanText(sb, qty, new Vector2(row.Right - qsz.X - 4, row.Y + 3), cntCol, 0.74f);
-                        y += 25;
+                        y += 6;
                     }
-                    y += 6;
                 }
             }
 

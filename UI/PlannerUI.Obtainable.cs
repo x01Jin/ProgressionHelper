@@ -240,13 +240,15 @@ public sealed partial class PlannerUIState
         int r3y = r2y + 32;
         int curX = pane.X + 8;
 
-        string curClass = ProgressionGraph.AvailableClasses.Count > 0
-            ? ProgressionGraph.AvailableClasses[Math.Clamp(_classFilterIdx, 0, ProgressionGraph.AvailableClasses.Count - 1)]
+        if (_cachedClassOpts == null || _cachedClassOpts.Length != ProgressionGraph.AvailableClasses.Count)
+            _cachedClassOpts = ProgressionGraph.AvailableClasses.ToArray();
+        string curClass = _cachedClassOpts.Length > 0
+            ? _cachedClassOpts[Math.Clamp(_classFilterIdx, 0, _cachedClassOpts.Length - 1)]
             : "All";
         bool hasClassFilter = _classFilterIdx > 0;
         Rectangle clsBtn = new(curX, r3y, 140, 26);
         DrawDropdownTrigger(sb, clsBtn, "class", $"Class: {curClass}", hasClassFilter ? pal.Accent : Color.White,
-            pal, mouse, leftClick, rightClick, ProgressionGraph.AvailableClasses.ToArray(), _classFilterIdx,
+            pal, mouse, leftClick, rightClick, _cachedClassOpts, _classFilterIdx,
             idx => { _classFilterIdx = idx; EnsureValidSubFilter(); _centerScroll = 0f; _dirty = true; },
             () => { _classFilterIdx = 0; EnsureValidSubFilter(); _centerScroll = 0f; _dirty = true; });
         curX = clsBtn.Right + 6;
@@ -261,8 +263,8 @@ public sealed partial class PlannerUIState
                 _centerScroll = 0f;
                 _dirty = true;
                 ShowToast(_includeUniversalForClass
-                    ? $"Showing {curClass} gear + universal survivability/mobility items"
-                    : $"Showing strictly {curClass}-specific scaling gear");
+                    ? $"Showing {curClass} and universal items"
+                    : $"Showing {curClass}-specific items only");
             }
             curX = uniBtn.Right + 6;
         }
@@ -276,13 +278,15 @@ public sealed partial class PlannerUIState
         }
         curX = vanityBtn.Right + 6;
 
-        string curMod = ProgressionGraph.AvailableMods.Count > 0
-            ? ProgressionGraph.AvailableMods[Math.Clamp(_modFilterIdx, 0, ProgressionGraph.AvailableMods.Count - 1)]
+        if (_cachedModOpts == null || _cachedModOpts.Length != ProgressionGraph.AvailableMods.Count)
+            _cachedModOpts = ProgressionGraph.AvailableMods.ToArray();
+        string curMod = _cachedModOpts.Length > 0
+            ? _cachedModOpts[Math.Clamp(_modFilterIdx, 0, _cachedModOpts.Length - 1)]
             : "All";
         int modW = Math.Max(110, pane.Right - curX - 8);
         Rectangle modBtn = new(curX, r3y, modW, 26);
         DrawDropdownTrigger(sb, modBtn, "mod", $"Mod: {curMod}", _modFilterIdx > 0 ? pal.Secondary : Color.White,
-            pal, mouse, leftClick, rightClick, ProgressionGraph.AvailableMods.ToArray(), _modFilterIdx,
+            pal, mouse, leftClick, rightClick, _cachedModOpts, _modFilterIdx,
             idx => { _modFilterIdx = idx; _centerScroll = 0f; _dirty = true; },
             () => { _modFilterIdx = 0; _centerScroll = 0f; _dirty = true; });
 
@@ -352,7 +356,7 @@ public sealed partial class PlannerUIState
             idx => { _sortMode = (ItemSortMode)idx; _centerScroll = 0f; _dirty = true; },
             () => { _sortMode = ItemSortMode.Tier; _centerScroll = 0f; _dirty = true; });
 
-        string summary = $"{_filteredItems.Count} items";
+        string summary = _filteredItems.Count == 1 ? "1 item" : $"{_filteredItems.Count} items";
         if (sortBtn.X - r4x > 46)
             DrawCleanText(sb, Truncate(summary, Math.Max(8, (sortBtn.X - r4x - 4) / 7)), new Vector2(r4x + 2, r4y + 3), pal.Muted, 0.74f);
 
@@ -374,7 +378,7 @@ public sealed partial class PlannerUIState
         {
             if (_filteredItems.Count == 0)
             {
-                DrawCleanTextCentered(sb, "No items match these filters.\nTry switching Class Scope to '+ Universal' or resetting filters.", gridRect, pal.Muted, 0.84f);
+                DrawCleanTextCentered(sb, "No items match these filters.\nTry clearing search or clicking Reset.", gridRect, pal.Muted, 0.84f);
                 return;
             }
 

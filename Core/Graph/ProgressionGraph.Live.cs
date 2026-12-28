@@ -49,12 +49,7 @@ public static partial class ProgressionGraph
         if (localPlayer != null && localPlayer.active)
         {
             localModPlayer = localPlayer.GetModPlayer<PlannerPlayer>();
-            for (int i = 0; i < localPlayer.inventory.Length; i++)
-            {
-                Item inv = localPlayer.inventory[i];
-                if (inv != null && !inv.IsAir && inv.pick > maxLivePickPower)
-                    maxLivePickPower = inv.pick;
-            }
+            maxLivePickPower = OwnershipScanner.GetMaxOwnedPickPower(localPlayer, defaultPower: 35);
         }
 
         // Seed base live availability from downed bosses, spawnable non-boss mobs, available shops,
@@ -321,22 +316,28 @@ public static partial class ProgressionGraph
                 if (node.CrateStageRequirement > 0f && !IsTierGateMet(node.CrateStageRequirement)) continue;
                 if (node.IsBagOrCrate && !hardMode && !Main.drunkWorld && IsOppositeEvilCrate(node.DisplayName)) continue;
 
-                // Natural mineable tile/ore unlocked by a newly reachable pickaxe tier
-                if (!node.IsLiveObtainable && (hardMode || !node.RequiresHardmodeTile) &&
+                // Natural mineable tile/ore unlocked by a newly reachable pickaxe tier (also upgrades finite
+                // held/chest supply to full world supply once the required pickaxe becomes obtainable).
+                if ((hardMode || !node.RequiresHardmodeTile) &&
                     WorldSourceScanner.WorldTileItemMinPick.TryGetValue(node.ItemType, out int tileMinPick) &&
                     tileMinPick > 0 && tileMinPick <= maxLivePickPower)
                 {
                     int tileCount = WorldSourceScanner.WorldTileItemCounts.TryGetValue(node.ItemType, out int tc) ? tc : 1;
                     bool isMetalBarOnly = WorldSourceScanner.WorldMetalBarItems.Contains(node.ItemType);
-                    int supply = ProgressionRules.ComputeWorldTileSupply(tileCount, isMetalBarOnly, 0, 0, InfiniteSupply);
-                    bool isFiniteDecorative = supply < InfiniteSupply;
-                    node.IsLiveObtainable = true;
-                    node.LiveMaxSupply = supply;
-                    node.LiveReason = isFiniteDecorative
-                        ? $"Mineable ({tileCount} in world, Pick {tileMinPick}%)"
-                        : $"Mineable (Pick {tileMinPick}%)";
-                    changed = true;
-                    continue;
+                    int chestCount = WorldSourceScanner.WorldChestItemCounts.TryGetValue(node.ItemType, out int cc) ? cc : 0;
+                    int ownedNow = localModPlayer != null ? OwnershipScanner.Get(node.ItemType, localModPlayer).TotalOwnedNow : 0;
+                    int supply = ProgressionRules.ComputeWorldTileSupply(tileCount, isMetalBarOnly, chestCount, ownedNow, InfiniteSupply);
+                    if (!node.IsLiveObtainable || supply > node.LiveMaxSupply)
+                    {
+                        bool isFiniteDecorative = supply < InfiniteSupply;
+                        node.IsLiveObtainable = true;
+                        node.LiveMaxSupply = Math.Max(node.LiveMaxSupply, supply);
+                        node.LiveReason = isFiniteDecorative
+                            ? $"Mineable ({tileCount} in world, Pick {tileMinPick}%)"
+                            : $"Mineable (Pick {tileMinPick}%)";
+                        changed = true;
+                    }
+                    if (node.LiveMaxSupply >= InfiniteSupply) continue;
                 }
                 if ((hardMode || !node.RequiresHardmodeTile) &&
                     (node.CreateTile == TileID.Obsidian || node.CreateTile == TileID.HoneyBlock || node.CreateTile == TileID.CrispyHoneyBlock) &&
@@ -348,12 +349,12 @@ public static partial class ProgressionGraph
                     changed = true;
                     continue;
                 }
-                if (!node.IsLiveObtainable && (hardMode || !node.RequiresHardmodeTile) &&
+                if ((hardMode || !node.RequiresHardmodeTile) &&
                     node.Drops.Count == 0 && node.Shops.Count == 0 && node.Recipes.Count == 0 &&
                     node.DynamicSources.Count == 0 && node.BannerNpcIds.Count == 0 && node.ScriptedReward == null)
                 {
                     bool vanillaHmRare = node.Rare >= ItemRarityID.LightRed && !IsCustomModRarity(node.Rare);
-                    if (!vanillaHmRare && node.CreateTile >= 0 && node.RequiredPickPower > 0 && node.RequiredPickPower <= maxLivePickPower &&
+                    if (!vanillaHmRare && node.CreateTile != -1 && node.RequiredPickPower > 0 && node.RequiredPickPower <= maxLivePickPower &&
                         IsTierGateMet(node.MinProgression) && IsRarityLiveUnlocked(node.Rare) && node.MinProgression <= worldProg + 0.001f)
                     {
                         node.IsLiveObtainable = true;
@@ -422,7 +423,7 @@ public static partial class ProgressionGraph
                 // stations are reachable, and progression conditions are met
                 foreach (RecipeSourceInfo rec in node.Recipes)
                 {
-                    if (!AreRecipeTilesLiveObtainable(rec.RequiredTiles, worldProg, hardMode))
+                    if (!AreRecipeTilesLiveObtainable(rec.RequiredTiles, hardMode))
                         continue;
                     if (!AreRecipeProgressConditionsMet(rec.Conditions))
                         continue;
@@ -540,7 +541,7 @@ public static partial class ProgressionGraph
             }
             if (node.BannerNpcIds.Count > 0)
             {
-                node.LiveReason = "Owning mob not unlocked yet";
+                node.LiveReason = "Associated enemy not unlocked yet";
                 continue;
             }
             if (node.DynamicSources.Count > 0)
@@ -569,7 +570,7 @@ public static partial class ProgressionGraph
         }
     }
 
-    private static int GetIngredientOrGroupLiveSupply(int ingType, List<int> acceptedGroups)
+    internal static int GetIngredientOrGroupLiveSupply(int ingType, List<int> acceptedGroups)
     {
         int best = 0;
         if (ItemsById.TryGetValue(ingType, out ItemNode ingNode) && ingNode.IsLiveObtainable)
@@ -929,6 +930,9 @@ public static partial class ProgressionGraph
         foreach (ItemNode node in AllNodes)
             node.Shops.RemoveAll(s => s.IsDynamicLiveEntry);
         LiveShopRemovedByModifyActiveShop.Clear();
+        CachedModTravelItems.Clear();
+        _lastTravelShopProbeSignature = -1;
+        LastLiveRefreshTick = -999;
         _lastDownedSignature = -1;
     }
 
@@ -1014,14 +1018,15 @@ public static partial class ProgressionGraph
                 CollectBufferTypes(postModifyByNpc, shop.NpcType);
                 RecordShopBuffer(shop.NpcType, npcName);
 
-                // Pass B: also probe with Pre-Hardmode reachable biomes enabled (restored immediately in finally)
-                // so biome-conditional ModifyActiveShop stock (e.g. Truffle in Glowing Mushroom, Witch Doctor in Jungle)
-                // is discovered even when the player is standing elsewhere in the world.
+                // Pass B: also probe with reachable biomes enabled (restored immediately in finally)
+                // so biome-conditional ModifyActiveShop stock (e.g. Truffle in Glowing Mushroom, Witch Doctor in Jungle,
+                // Hallow/Dungeon/Underworld shops) is discovered even when the player is standing elsewhere.
                 if (hasPlayer)
                 {
                     bool zGlow = lp.ZoneGlowshroom, zJungle = lp.ZoneJungle, zSnow = lp.ZoneSnow,
                          zDesert = lp.ZoneDesert, zBeach = lp.ZoneBeach, zGrave = lp.ZoneGraveyard,
-                         zCorrupt = lp.ZoneCorrupt, zCrimson = lp.ZoneCrimson;
+                         zCorrupt = lp.ZoneCorrupt, zCrimson = lp.ZoneCrimson,
+                         zHallow = lp.ZoneHallow, zDungeon = lp.ZoneDungeon, zUnderworld = lp.ZoneUnderworldHeight;
                     try
                     {
                         lp.ZoneGlowshroom = true;
@@ -1030,6 +1035,9 @@ public static partial class ProgressionGraph
                         lp.ZoneDesert = true;
                         lp.ZoneBeach = true;
                         lp.ZoneGraveyard = true;
+                        lp.ZoneUnderworldHeight = true;
+                        if (Main.hardMode) lp.ZoneHallow = true;
+                        if (NPC.downedBoss3) lp.ZoneDungeon = true;
                         if (!WorldGen.crimson || Main.hardMode || Main.drunkWorld) lp.ZoneCorrupt = true;
                         if (WorldGen.crimson || Main.hardMode || Main.drunkWorld) lp.ZoneCrimson = true;
 
@@ -1050,6 +1058,9 @@ public static partial class ProgressionGraph
                         lp.ZoneGraveyard = zGrave;
                         lp.ZoneCorrupt = zCorrupt;
                         lp.ZoneCrimson = zCrimson;
+                        lp.ZoneHallow = zHallow;
+                        lp.ZoneDungeon = zDungeon;
+                        lp.ZoneUnderworldHeight = zUnderworld;
                     }
                 }
             }
@@ -1070,20 +1081,51 @@ public static partial class ProgressionGraph
 
     private static HashSet<int> ProbeModdedTravelShop()
     {
-        var items = new HashSet<int>();
         if (!IsTownNpcLiveAvailable(NPCID.TravellingMerchant))
-            return items;
+        {
+            CachedModTravelItems.Clear();
+            _lastTravelShopProbeSignature = -1;
+            return CachedModTravelItems;
+        }
+
+        int probeSig = Main.hardMode ? 1 : 0;
+        for (int i = 0; i < BossDiscovery.Stages.Count; i++)
+        {
+            if (BossDiscovery.Stages[i].IsDowned())
+                probeSig = unchecked(probeSig * 31 + i + 7);
+        }
+        probeSig ^= unchecked(Main.worldID * 397);
+
+        if (probeSig == _lastTravelShopProbeSignature)
+            return CachedModTravelItems;
+
+        _lastTravelShopProbeSignature = probeSig;
+        CachedModTravelItems.Clear();
+
+        Terraria.Utilities.UnifiedRandom savedRand = Main.rand;
         try
         {
+            // Use a local deterministic RNG so probing modded SetupTravelShop never mutates gameplay RNG
+            // or flickers chance-based stock across periodic refreshes.
+            Main.rand = new Terraria.Utilities.UnifiedRandom(unchecked(1337 ^ probeSig));
             int[] tempShop = new int[Chest.maxItems];
-            int nextSlot = 0;
-            NPCLoader.SetupTravelShop(tempShop, ref nextSlot);
-            for (int i = 0; i < tempShop.Length; i++)
-                if (tempShop[i] > 0 && tempShop[i] < ItemLoader.ItemCount)
-                    items.Add(tempShop[i]);
+            for (int pass = 0; pass < 4; pass++)
+            {
+                Array.Clear(tempShop, 0, tempShop.Length);
+                int nextSlot = 0;
+                NPCLoader.SetupTravelShop(tempShop, ref nextSlot);
+                for (int i = 0; i < tempShop.Length; i++)
+                    if (tempShop[i] > ItemID.None && tempShop[i] < ItemLoader.ItemCount)
+                        CachedModTravelItems.Add(tempShop[i]);
+            }
         }
         catch { }
-        return items;
+        finally
+        {
+            Main.rand = savedRand;
+        }
+
+        return CachedModTravelItems;
     }
 
     private static bool IsDynamicSourceLiveUnlocked(DynamicSourceEntry dyn, bool hardMode)
@@ -1182,9 +1224,12 @@ public static partial class ProgressionGraph
     public static bool IsCraftableNow(ItemNode node, PlannerPlayer mp)
     {
         if (node == null || node.Recipes.Count == 0) return false;
+        bool hardMode = Main.hardMode;
         foreach (RecipeSourceInfo rec in node.Recipes)
         {
             if (rec.Ingredients.Count == 0) continue;
+            if (!AreRecipeTilesLiveObtainable(rec.RequiredTiles, hardMode)) continue;
+            if (!AreRecipeProgressConditionsMet(rec.Conditions)) continue;
             bool ok = true;
             foreach (var (ingType, reqStack) in rec.Ingredients)
             {
@@ -1197,6 +1242,40 @@ public static partial class ProgressionGraph
             if (ok) return true;
         }
         return false;
+    }
+
+    internal static int ResolveBestGroupItem(int ingType, List<int> acceptedGroups, PlannerPlayer mp)
+    {
+        if (acceptedGroups == null || acceptedGroups.Count == 0)
+            return ingType;
+
+        int bestOwnedId = 0;
+        int bestOwnedQty = 0;
+        int firstLiveId = 0;
+
+        foreach (int groupId in acceptedGroups)
+        {
+            if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup grp) || grp?.ValidItems == null)
+                continue;
+            if (!grp.ValidItems.Contains(ingType))
+                continue;
+
+            foreach (int validId in grp.ValidItems)
+            {
+                int qty = OwnershipScanner.Get(validId, mp).TotalOwnedNow;
+                if (qty > bestOwnedQty)
+                {
+                    bestOwnedQty = qty;
+                    bestOwnedId = validId;
+                }
+                if (firstLiveId == 0 && ItemsById.TryGetValue(validId, out ItemNode alt) && alt.IsLiveObtainable)
+                    firstLiveId = validId;
+            }
+        }
+
+        if (bestOwnedId > 0) return bestOwnedId;
+        if (ItemsById.TryGetValue(ingType, out ItemNode orig) && orig.IsLiveObtainable) return ingType;
+        return firstLiveId > 0 ? firstLiveId : ingType;
     }
 
     public static int GetOwnedForIngredientOrGroup(int ingType, List<int> acceptedGroups, PlannerPlayer mp)
@@ -1236,7 +1315,7 @@ public static partial class ProgressionGraph
     }
 
 
-    private static bool AreRecipeTilesLiveObtainable(List<int> tiles, float worldProg, bool hardMode)
+    internal static bool AreRecipeTilesLiveObtainable(List<int> tiles, bool hardMode)
     {
         if (tiles == null || tiles.Count == 0) return true;
         foreach (int t in tiles)
@@ -1328,8 +1407,13 @@ public static partial class ProgressionGraph
         if (ReferenceEquals(c, Condition.BloodMoonOrHardmode)) return Main.hardMode || IsBloodMoonStageDowned();
         if (ReferenceEquals(c, Condition.EclipseOrBloodMoon)) return (Main.hardMode && NPC.downedMechBossAny) || IsBloodMoonStageDowned();
 
-        // Custom modded conditions: enforce progression-gated biomes and ignore transient positional checks.
+        // Custom modded conditions: evaluate explicit progression/boss/world conditions live first
+        // so text like "After defeating Polterghast in the Dungeon" is never bypassed by biome hints.
         string txt = ((c.Description?.Value ?? "") + " " + (c.Description?.Key ?? "")).ToLowerInvariant();
+        bool looksLikeProgression = ProgressionRules.IsProgressionConditionText(txt);
+        if (looksLikeProgression)
+            return ItemNode.SafeConditionMet(c);
+
         if (txt.Contains("moon phase") || txt.Contains("moonphase"))
             return true;
         if ((txt.Contains("hallow") || txt.Contains("astral")) && !txt.Contains("not in "))
@@ -1345,15 +1429,13 @@ public static partial class ProgressionGraph
         if (txt.Contains("corrupt") && !txt.Contains("crimson") && !txt.Contains("world"))
             return !WorldGen.crimson || Main.hardMode || Main.drunkWorld;
 
-        bool looksLikeProgression = ProgressionRules.IsProgressionConditionText(txt);
-
-        if (!looksLikeProgression && EnvironmentConditionHints.Any(h => txt.Contains(h)))
+        if (EnvironmentConditionHints.Any(h => txt.Contains(h)))
             return true;
 
         return ItemNode.SafeConditionMet(c);
     }
 
-    private static bool AreRecipeProgressConditionsMet(List<Condition> conds)
+    internal static bool AreRecipeProgressConditionsMet(List<Condition> conds)
     {
         if (conds == null || conds.Count == 0) return true;
         foreach (Condition c in conds)
@@ -1384,15 +1466,7 @@ public static partial class ProgressionGraph
         }
         Player p = Main.LocalPlayer;
         if (p != null && p.active)
-        {
-            int maxPick = 0;
-            for (int i = 0; i < p.inventory.Length; i++)
-            {
-                Item it = p.inventory[i];
-                if (it != null && !it.IsAir && it.pick > maxPick) maxPick = it.pick;
-            }
-            hash = unchecked(hash * 31 + maxPick);
-        }
+            hash = unchecked(hash * 31 + OwnershipScanner.GetMaxOwnedPickPower(p, defaultPower: 0));
         return hash;
     }
 }

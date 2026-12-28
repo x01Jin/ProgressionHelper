@@ -697,15 +697,26 @@ public static partial class NpcSpawnAnalyzer
             }
 
             int currentTreeType = -1;
+            int currentTreeEndOffset = -1;
             var seen = new HashSet<int>();
             for (int i = 0; i < insns.Count; i++)
             {
+                if (currentTreeType >= 0 && currentTreeEndOffset >= 0 && insns[i].Offset >= currentTreeEndOffset)
+                {
+                    currentTreeType = -1;
+                    currentTreeEndOffset = -1;
+                }
+
                 if (treeTypeLocal >= 0 && TryGetLdlocIndex(insns[i], out int loc) && loc == treeTypeLocal &&
                     i + 2 < insns.Count && TryGetConstInt(insns[i + 1], out int tv) &&
-                    (insns[i + 2].Op == OpCodes.Bne_Un || insns[i + 2].Op == OpCodes.Bne_Un_S ||
-                     insns[i + 2].Op == OpCodes.Beq || insns[i + 2].Op == OpCodes.Beq_S))
+                    (insns[i + 2].Op == OpCodes.Bne_Un || insns[i + 2].Op == OpCodes.Bne_Un_S))
                 {
-                    currentTreeType = tv;
+                    int targetOffset = insns[i + 2].NextOffset + insns[i + 2].IntOperand;
+                    if (targetOffset > insns[i + 2].NextOffset)
+                    {
+                        currentTreeType = tv;
+                        currentTreeEndOffset = targetOffset;
+                    }
                 }
 
                 if (!TryGetConstInt(insns[i], out int itemId)) continue;
