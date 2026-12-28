@@ -172,6 +172,25 @@ public static class ProgressionRules
     }
 
     /// <summary>
+    /// Allows the generic fishing-crate fallback only when IL CatchFish analysis found no explicit
+    /// fishing source for the crate. When CatchFish IL already analyzed a crate (for example,
+    /// Calamity's Monolith Crate requiring Hardmode Astral Infection), its live fishing gate is
+    /// authoritative and must not be bypassed by the fallback.
+    /// </summary>
+    public static bool ShouldUseFishingCrateFallback(
+        bool isFishingCrate,
+        bool hasAnalyzedFishingSource,
+        bool isHardmodeCrate,
+        bool hardMode,
+        bool crateStageGateMet)
+    {
+        return isFishingCrate &&
+               !hasAnalyzedFishingSource &&
+               (hardMode || !isHardmodeCrate) &&
+               crateStageGateMet;
+    }
+
+    /// <summary>
     /// Blocks opposite-evil Pre-Hardmode fishing crates in non-Drunk worlds.
     /// </summary>
     public static bool IsOppositeEvilCrate(string displayName, bool isCrimsonWorld, bool hardMode, bool drunkWorld)

@@ -1,3 +1,11 @@
+v0.2.2
+- Fixed single-player Auto Pause not pausing the world while Progression Helper is open, and kept toggle/cancel keybinds and UI timers responsive while paused.
+- Fixed exiting Progression Helper leaking mouse clicks through to underlying mod widgets (such as Point Shop / SilkyUI).
+- Preserved vanilla inventory state when opening and closing Progression Helper (inventory stays open if it was open before).
+- Moved the default floating book button next to Boss Checklist at the bottom-right and added nearest-edge responsive anchoring across screen resolution and UI scale changes.
+- Fixed toast notifications overlapping the Tools tab Markdown Summary footer by placing toasts outside the window frame.
+- Fixed IL-analyzed biome-gated fishing crates (such as Calamity's Monolith Crate) bypassing their fishing lock via the generic crate fallback.
+
 v0.2.1
 - Fixed multiplayer chest release sync, NPC talk cleanup, and dedicated-server guard in PostAddRecipes.
 - Fixed world tile rescanning after modded boss kills, pickaxe supply upgrades when holding an ore, RecipeGroup resolution in the Grind Planner and Acquisition Graph, and condition evaluation for modded boss gates.

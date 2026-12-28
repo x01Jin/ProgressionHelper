@@ -82,14 +82,14 @@ public sealed class PlannerConfig : ModConfig
     public bool DedicatedMenuMode { get; set; } = true;
 
     [Slider]
-    [Range(-1, 1920)]
-    [DefaultValue(-1)]
-    public int InventoryButtonX { get; set; } = -1;
+    [Range(-1920, 1920)]
+    [DefaultValue(-340)]
+    public int BookButtonOffsetX { get; set; } = -340;
 
     [Slider]
-    [Range(-1, 1080)]
-    [DefaultValue(-1)]
-    public int InventoryButtonY { get; set; } = -1;
+    [Range(-1080, 1080)]
+    [DefaultValue(-120)]
+    public int BookButtonOffsetY { get; set; } = -120;
 
     [DefaultValue(true)]
     public bool DefaultNoSpoilers { get; set; } = true;

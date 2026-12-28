@@ -32,7 +32,7 @@ public sealed partial class PlannerUIState
 
     private GrindTreeNode GetCachedTree(int itemType, PlannerPlayer mp)
     {
-        int now = (int)Main.GameUpdateCount;
+        int now = PlannerSystem.UiTick;
         if (now - _grindCacheTick > 60)
         {
             _cachedGrindTrees.Clear();
@@ -49,7 +49,7 @@ public sealed partial class PlannerUIState
 
     private GrindActionPlan GetCachedActionPlan(PlannerPlayer mp)
     {
-        int now = (int)Main.GameUpdateCount;
+        int now = PlannerSystem.UiTick;
         if (_cachedActionPlan == null || now - _grindCacheTick > 60)
         {
             _cachedGrindTrees.Clear();

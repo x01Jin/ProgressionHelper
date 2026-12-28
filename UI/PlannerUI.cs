@@ -167,7 +167,10 @@ public sealed partial class PlannerUIState : UIState
         _isDragging = false;
         _isDraggingEntryBtn = false;
         _autoCenterStageOnOpen = true;
-        _lastScrollValue = Mouse.GetState().ScrollWheelValue;
+        MouseState ms = Mouse.GetState();
+        _lastScrollValue = ms.ScrollWheelValue;
+        _prevLeftDown = ms.LeftButton == ButtonState.Pressed;
+        _prevRightDown = ms.RightButton == ButtonState.Pressed;
         PlannerPlayer mp = Main.LocalPlayer?.GetModPlayer<PlannerPlayer>();
         if (mp != null)
         {
@@ -176,6 +179,15 @@ public sealed partial class PlannerUIState : UIState
             if (string.IsNullOrEmpty(mp.SelectedStageKey))
                 mp.SelectedStageKey = BossDiscovery.GetLatestDownedStage()?.Key ?? "start";
         }
+    }
+
+    public void OnClosed()
+    {
+        MouseState ms = Mouse.GetState();
+        _prevBtnLeftDown = ms.LeftButton == ButtonState.Pressed;
+        _prevLeftDown = ms.LeftButton == ButtonState.Pressed;
+        _prevRightDown = ms.RightButton == ButtonState.Pressed;
+        _isDraggingEntryBtn = false;
     }
 
     public void LoadStateFromPlayer(PlannerPlayer mp)
@@ -336,7 +348,7 @@ public sealed partial class PlannerUIState : UIState
     /// </summary>
     public void HandleCancelOrInventoryKey()
     {
-        int now = (int)Main.GameUpdateCount;
+        int now = PlannerSystem.UiTick;
         if (now == _lastCancelTick) return;
         _lastCancelTick = now;
 
@@ -356,7 +368,7 @@ public sealed partial class PlannerUIState : UIState
             return;
         }
         SoundEngine.PlaySound(SoundID.MenuClose);
-        PlannerSystem.Instance?.CloseUI();
+        PlannerSystem.Instance?.CloseUI(restoreInventory: true);
     }
 
     private void ShowToast(string msg)
@@ -383,28 +395,23 @@ public sealed partial class PlannerUIState : UIState
     /// <summary>
     /// Animated Boss-Checklist-style floating book button (visible when inventory is open):
     /// Left-click to open, hold right-click to drag anywhere on screen.
+    /// Position is edge-anchored in PlannerConfig so it stays responsive across resolution changes.
     /// </summary>
     public void DrawInventoryButton(SpriteBatch sb)
     {
         Player player = Main.LocalPlayer;
         if (player == null || !player.active) return;
-        PlannerPlayer mp = player.GetModPlayer<PlannerPlayer>();
 
-        const int frameW = 36;
-        const int frameH = 40;
-        // Default beside the accessory column just above Boss Checklist's green book
-        float defaultX = Math.Max(12f, Main.screenWidth - 236f);
-        float defaultY = Math.Max(12f, Main.screenHeight - 282f);
-
-        float cfgX = PlannerConfig.Instance?.InventoryButtonX ?? -1;
-        float cfgY = PlannerConfig.Instance?.InventoryButtonY ?? -1;
-        float bx = mp.EntryButtonX >= 0f ? mp.EntryButtonX : (cfgX >= 0f ? cfgX : defaultX);
-        float by = mp.EntryButtonY >= 0f ? mp.EntryButtonY : (cfgY >= 0f ? cfgY : defaultY);
+        const int frameW = PlannerLayoutMath.BookFrameWidth;
+        const int frameH = PlannerLayoutMath.BookFrameHeight;
+        int offX = PlannerConfig.Instance?.BookButtonOffsetX ?? PlannerLayoutMath.DefaultBookOffsetX;
+        int offY = PlannerConfig.Instance?.BookButtonOffsetY ?? PlannerLayoutMath.DefaultBookOffsetY;
+        var (ix, iy) = PlannerLayoutMath.ResolveBookPosition(offX, offY, Main.screenWidth, Main.screenHeight, frameW, frameH);
 
         MouseState ms = Mouse.GetState();
         bool leftDown = ms.LeftButton == ButtonState.Pressed;
         bool rightDown = ms.RightButton == ButtonState.Pressed;
-        bool leftClick = leftDown && !_prevBtnLeftDown;
+        bool leftClick = leftDown && !_prevBtnLeftDown && !(PlannerSystem.Instance?.IsSuppressingMouse ?? false);
         _prevBtnLeftDown = leftDown;
 
         Point mouse = new(Main.mouseX, Main.mouseY);
@@ -416,19 +423,23 @@ public sealed partial class PlannerUIState : UIState
             Main.mouseRightRelease = false;
             if (rightDown)
             {
-                bx = Math.Clamp(mouse.X - _entryDragOffset.X, 6f, Math.Max(6f, Main.screenWidth - frameW - 6f));
-                by = Math.Clamp(mouse.Y - _entryDragOffset.Y, 6f, Math.Max(6f, Main.screenHeight - frameH - 6f));
-                mp.EntryButtonX = bx;
-                mp.EntryButtonY = by;
+                int rawX = (int)(mouse.X - _entryDragOffset.X);
+                int rawY = (int)(mouse.Y - _entryDragOffset.Y);
+                var (newOffX, newOffY) = PlannerLayoutMath.EncodeBookOffset(rawX, rawY, Main.screenWidth, Main.screenHeight, frameW, frameH);
+                if (PlannerConfig.Instance != null)
+                {
+                    PlannerConfig.Instance.BookButtonOffsetX = newOffX;
+                    PlannerConfig.Instance.BookButtonOffsetY = newOffY;
+                }
+                (ix, iy) = PlannerLayoutMath.ResolveBookPosition(newOffX, newOffY, Main.screenWidth, Main.screenHeight, frameW, frameH);
             }
             else
             {
                 _isDraggingEntryBtn = false;
+                PlannerConfig.SaveCurrentConfig();
             }
         }
 
-        int ix = Math.Clamp((int)bx, 6, Math.Max(6, Main.screenWidth - frameW - 6));
-        int iy = Math.Clamp((int)by, 6, Math.Max(6, Main.screenHeight - frameH - 6));
         Rectangle hitBox = new(ix, iy, frameW, frameH);
         bool hover = hitBox.Contains(mouse) || _isDraggingEntryBtn;
 
@@ -496,23 +507,16 @@ public sealed partial class PlannerUIState : UIState
             if (_pendingDeleteTicks == 0) _pendingDeleteBuildId = "";
         }
 
-        bool escJustPressed = Main.keyState.IsKeyDown(Keys.Escape) && !Main.oldKeyState.IsKeyDown(Keys.Escape);
-
         if (_searchFocused)
         {
             // Keep PlayerInput.WritingText = true in Update so WASD/hotkeys do not move the player while typing;
             // Main.GetInputText() runs in DrawSelf to match Terraria's text input lifecycle.
+            // Escape is handled in PlannerSystem.PostUpdateInput so it works cleanly during Auto Pause.
             PlayerInput.WritingText = true;
-            if (escJustPressed || Main.keyState.IsKeyDown(Keys.Enter))
+            if (Main.keyState.IsKeyDown(Keys.Enter))
             {
                 _searchFocused = false;
             }
-            return;
-        }
-
-        if (escJustPressed)
-        {
-            HandleCancelOrInventoryKey();
         }
     }
 
@@ -618,7 +622,7 @@ public sealed partial class PlannerUIState : UIState
 
         _cachedVersionLabel ??= ProgressionHelper.Instance?.Version is Version ver
             ? (ver.Build >= 0 ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : $"v{ver.Major}.{ver.Minor}")
-            : "v0.2.1";
+            : "v0.2.2";
         int verX = header.X + 46 + (int)titleSz.X + 8;
         Vector2 verSz = FontAssets.MouseText.Value.MeasureString(_cachedVersionLabel) * 0.76f;
         DrawCleanText(sb, _cachedVersionLabel, new Vector2(verX, header.Y + 15), pal.Muted, 0.76f);
@@ -645,7 +649,7 @@ public sealed partial class PlannerUIState : UIState
         if (DrawButton(sb, closeBtn, "X", pal, pal.Missing, paneMouse, paneLeftClick))
         {
             SoundEngine.PlaySound(SoundID.MenuClose);
-            PlannerSystem.Instance?.CloseUI();
+            PlannerSystem.Instance?.CloseUI(restoreInventory: true);
             return;
         }
 
@@ -671,7 +675,7 @@ public sealed partial class PlannerUIState : UIState
         Rectangle dragZone2 = new(tabsEndX + 4, header.Y, Math.Max(0, spoilerBtn.X - (tabsEndX + 4) - 4), header.Height);
         if (paneLeftClick && (dragZone1.Contains(mouse) || (dragZone2.Width > 8 && dragZone2.Contains(mouse))))
         {
-            int tick = (int)Main.GameUpdateCount;
+            int tick = PlannerSystem.UiTick;
             if (tick - _lastHeaderClickTick <= 20)
             {
                 _windowOffset = Vector2.Zero;
@@ -739,7 +743,11 @@ public sealed partial class PlannerUIState : UIState
         {
             Vector2 sz = FontAssets.MouseText.Value.MeasureString(_toastText) * 0.82f;
             int tw = (int)sz.X + 30;
-            Rectangle toast = new((Main.screenWidth - tw) / 2, (IsGraphModalOpen ? Main.screenHeight - 78 : win.Bottom - 40), tw, 30);
+            const int toastH = 30;
+            int toastY = IsGraphModalOpen
+                ? Math.Max(6, Main.screenHeight - toastH - 10)
+                : PlannerLayoutMath.ComputeToastY(win.Y, win.Bottom, Main.screenHeight, toastH);
+            Rectangle toast = new((Main.screenWidth - tw) / 2, toastY, tw, toastH);
             DrawFramedBox(sb, toast, Blend(pal.BgDark, pal.Accent, 0.14f), pal.Accent, useSlotFrame: false);
             DrawCleanTextCentered(sb, _toastText, toast, pal.Accent, 0.82f);
         }

@@ -51,6 +51,57 @@ public sealed class ProgressionRulesTests
     }
 
     [Fact]
+    public void FishingCrateFallback_DoesNotBypassAnalyzedFishingGates()
+    {
+        // Regression: CalamityMod/MonolithCrate has an IL-analyzed CatchFish source gated to
+        // Hardmode Astral Infection, so the generic IsFishingCrate fallback must NOT unlock it.
+        Assert.False(ProgressionRules.ShouldUseFishingCrateFallback(
+            isFishingCrate: true,
+            hasAnalyzedFishingSource: true,
+            isHardmodeCrate: false,
+            hardMode: false,
+            crateStageGateMet: true));
+
+        // Even in Hardmode, analyzed crates defer to their own DynamicSourceKind.Fishing gate.
+        Assert.False(ProgressionRules.ShouldUseFishingCrateFallback(
+            isFishingCrate: true,
+            hasAnalyzedFishingSource: true,
+            isHardmodeCrate: true,
+            hardMode: true,
+            crateStageGateMet: true));
+
+        // Unanalyzed pre-HM crates still unlock via fallback when stage gate is met.
+        Assert.True(ProgressionRules.ShouldUseFishingCrateFallback(
+            isFishingCrate: true,
+            hasAnalyzedFishingSource: false,
+            isHardmodeCrate: false,
+            hardMode: false,
+            crateStageGateMet: true));
+
+        // Unanalyzed HM crates stay locked in pre-HM and unlock in HM.
+        Assert.False(ProgressionRules.ShouldUseFishingCrateFallback(
+            isFishingCrate: true,
+            hasAnalyzedFishingSource: false,
+            isHardmodeCrate: true,
+            hardMode: false,
+            crateStageGateMet: true));
+        Assert.True(ProgressionRules.ShouldUseFishingCrateFallback(
+            isFishingCrate: true,
+            hasAnalyzedFishingSource: false,
+            isHardmodeCrate: true,
+            hardMode: true,
+            crateStageGateMet: true));
+
+        // Unanalyzed crates with unmet tier gate (e.g. Dungeon/Obsidian Crate) remain locked.
+        Assert.False(ProgressionRules.ShouldUseFishingCrateFallback(
+            isFishingCrate: true,
+            hasAnalyzedFishingSource: false,
+            isHardmodeCrate: false,
+            hardMode: false,
+            crateStageGateMet: false));
+    }
+
+    [Fact]
     public void OppositeEvilCrate_BlockedOnlyInPreHardmodeNonDrunkWorld()
     {
         Assert.True(ProgressionRules.IsOppositeEvilCrate("Corrupt Crate", isCrimsonWorld: true, hardMode: false, drunkWorld: false));

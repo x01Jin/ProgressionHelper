@@ -332,7 +332,7 @@ public sealed partial class PlannerUIState
         }
         else if (mouseInCanvas && ((leftClick && hoveredNode == null) || (midDown && !leftDown)))
         {
-            int tick = (int)Main.GameUpdateCount;
+            int tick = PlannerSystem.UiTick;
             if (leftClick && hoveredNode == null && tick - _graphLastCanvasClickTick <= 20)
             {
                 FitGraphToCanvas(canvas);
@@ -428,7 +428,7 @@ public sealed partial class PlannerUIState
                 }
                 else if (leftClick)
                 {
-                    int tick = (int)Main.GameUpdateCount;
+                    int tick = PlannerSystem.UiTick;
                     if (_graphLastNodeClickId == hoveredNode.Id && tick - _graphLastNodeClickTick <= 24)
                     {
                         pendingFocusItem = hoveredNode.ItemType;

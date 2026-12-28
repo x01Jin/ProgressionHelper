@@ -62,10 +62,8 @@ public sealed class PlannerPlayer : ModPlayer
 
     public override void ProcessTriggers(TriggersSet triggersSet)
     {
-        if (ProgressionHelper.ToggleKeybind != null && ProgressionHelper.ToggleKeybind.JustPressed)
-        {
-            UI.PlannerSystem.Instance?.ToggleUI();
-        }
+        // Toggle keybind is handled in PlannerSystem.PostUpdateInput so it works
+        // consistently both during live gameplay and while single-player Auto Pause is active.
     }
 
     public override bool OnPickup(Item item)
