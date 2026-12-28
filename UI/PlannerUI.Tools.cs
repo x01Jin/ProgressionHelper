@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Linq;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -233,7 +232,7 @@ public sealed partial class PlannerUIState
                 try
                 {
                     BuildStore.EnsureDirectories();
-                    Process.Start(new ProcessStartInfo { FileName = BuildStore.RootDir, UseShellExecute = true });
+                    Utils.OpenFolder(BuildStore.RootDir);
                     ShowToast("Opened Mods/ProgressionHelper folder");
                 }
                 catch (Exception ex) { ShowToast($"Could not open folder: {ex.Message}"); }
