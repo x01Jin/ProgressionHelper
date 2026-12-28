@@ -384,12 +384,7 @@ public static partial class ProgressionGraph
         return string.Join(" ", semanticLines).ToLowerInvariant();
     }
 
-    private static string StripTerrariaTags(string s)
-    {
-        if (string.IsNullOrWhiteSpace(s)) return "";
-        string cleaned = TagStripRegex.Replace(s, m => m.Groups[1].Success ? m.Groups[1].Value : "");
-        return cleaned.Replace('\n', ' ').Replace('\r', ' ').Trim();
-    }
+    private static string StripTerrariaTags(string s) => ProgressionRules.StripTerrariaTags(s);
 
     private static bool DetectVanityItem(Item sample, string lowerTooltip)
     {

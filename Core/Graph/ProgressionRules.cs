@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 
 namespace ProgressionHelper.Core;
 
@@ -11,6 +12,19 @@ public static class ProgressionRules
 {
     public const int InfiniteSupply = 999999;
     public const int VanillaLightRedRarity = 4;
+
+    private static readonly Regex TerrariaTagRegex = new(@"\[(?:c\/[0-9a-fA-F]+:([^\]]+)|[^\]]+)\]", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Strips Terraria chat formatting tags such as [c/9F5DDE:Umbral Resonance] or [i:123]
+    /// while preserving readable inner colored text.
+    /// </summary>
+    public static string StripTerrariaTags(string s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return "";
+        string cleaned = TerrariaTagRegex.Replace(s, m => m.Groups[1].Success ? m.Groups[1].Value : "");
+        return cleaned.Replace('\n', ' ').Replace('\r', ' ').Trim();
+    }
 
     public static bool IsCustomModRarity(int rare, int vanillaRarityCount) => rare >= vanillaRarityCount;
 
@@ -44,6 +58,34 @@ public static class ProgressionRules
         }
 
         return craftSupply;
+    }
+
+    /// <summary>
+    /// Converts a raw scanned tile-cell count into placed object instances for multi-tile objects
+    /// (for example, 18 cells of a 3x2 tile represent 3 placed objects, not 18).
+    /// </summary>
+    public static int ComputeMultiTileObjectCount(int rawCellCount, int cellsPerObject)
+    {
+        if (rawCellCount <= 0) return 0;
+        int footprint = Math.Max(1, cellsPerObject);
+        return Math.Max(1, (rawCellCount + footprint - 1) / footprint);
+    }
+
+    /// <summary>
+    /// Returns true when a recipe or shop condition description clearly represents a progression,
+    /// boss, mode, or schematic/research gate rather than a transient positional biome check.
+    /// Prevents conditions like "Decipher the Jungle Schematic" from matching positional "jungle".
+    /// </summary>
+    public static bool IsProgressionConditionText(string lowerText)
+    {
+        if (string.IsNullOrWhiteSpace(lowerText)) return false;
+        return lowerText.Contains("downed") || lowerText.Contains("defeat") || lowerText.Contains("hardmode") ||
+               lowerText.Contains("expert") || lowerText.Contains("master") || lowerText.Contains("boss") ||
+               lowerText.Contains("world") || lowerText.Contains("mode") || lowerText.Contains("killed") ||
+               lowerText.Contains("slain") || lowerText.Contains("post") ||
+               lowerText.Contains("schematic") || lowerText.Contains("decipher") || lowerText.Contains("arsenal") ||
+               lowerText.Contains("tier") || lowerText.Contains("unlock") || lowerText.Contains("research") ||
+               lowerText.Contains("knowledge") || lowerText.Contains("cipher") || lowerText.Contains("codex");
     }
 
     /// <summary>

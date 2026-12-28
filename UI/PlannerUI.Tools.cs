@@ -286,8 +286,10 @@ public sealed partial class PlannerUIState
                 int vanityCount = ProgressionGraph.AllNodes.Count(n => n.IsVanity);
                 int townUnlocked = ProgressionGraph.LiveTownNpcAvailable.Values.Count(v => v);
                 int townTotal = ProgressionGraph.LiveTownNpcAvailable.Count;
+                int totalStages = BossDiscovery.Stages.Count(s => s.Kind != StageKind.Start);
+                int downedStages = BossDiscovery.Stages.Count(s => s.Kind != StageKind.Start && s.IsDowned());
                 Line("Boss Integration:", BossDiscovery.UsedBossChecklist ? "BossChecklist API (Live)" : "Vanilla Fallback", BossDiscovery.UsedBossChecklist ? pal.Owned : pal.Accent);
-                Line("Discovered Stages:", $"{BossDiscovery.Stages.Count} total ({BossDiscovery.Stages.Count(s => s.Kind != StageKind.Start && s.IsDowned())} downed)", Color.White);
+                Line("Discovered Stages:", $"{totalStages} total ({downedStages} downed)", Color.White);
                 Line("Town NPC Shops:", $"{townUnlocked}/{townTotal} NPCs able to spawn or moved in", pal.Owned);
                 Line("Indexed Items:", $"{ProgressionGraph.AllNodes.Count} ({liveObtainableCount} live obtainable, {vanityCount} vanity)", Color.White);
                 Line("Detected Classes:", Truncate(string.Join(", ", ProgressionGraph.AvailableClasses.Skip(1)), 38), pal.Secondary);

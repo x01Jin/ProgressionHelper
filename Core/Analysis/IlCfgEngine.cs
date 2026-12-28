@@ -687,4 +687,73 @@ public static class IlCfgEngine
             queue.Enqueue(idx);
         }
     }
+
+    /// <summary>
+    /// Scans a method's IL (and optionally its compiler-generated IEnumerator MoveNext state machine
+    /// for yield-return iterators) and returns true if any call/callvirt/newobj target matches the predicate.
+    /// Used to avoid invoking side-effecting modded tile drop overrides during read-only world scans.
+    /// </summary>
+    public static bool MethodInvokesAny(
+        MethodBase method,
+        Func<MethodBase, bool> targetPredicate,
+        bool inspectIteratorStateMachine = true)
+    {
+        if (method == null || targetPredicate == null)
+            return false;
+
+        try
+        {
+            byte[] il = method.GetMethodBody()?.GetILAsByteArray();
+            if (il == null || il.Length == 0)
+                return false;
+
+            Module module = method.Module;
+            Type[] typeArgs = method.DeclaringType != null && method.DeclaringType.IsGenericType
+                ? method.DeclaringType.GetGenericArguments()
+                : Type.EmptyTypes;
+            Type[] methodArgs = method is MethodInfo mi && mi.IsGenericMethod
+                ? mi.GetGenericArguments()
+                : Type.EmptyTypes;
+
+            List<IlInstruction> insns = DecodeInstructions(il);
+            for (int i = 0; i < insns.Count; i++)
+            {
+                OpCode op = insns[i].Op;
+                if (op != OpCodes.Call && op != OpCodes.Callvirt && op != OpCodes.Newobj)
+                    continue;
+
+                MethodBase target;
+                try
+                {
+                    target = module.ResolveMethod(insns[i].IntOperand, typeArgs, methodArgs);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (target == null)
+                    continue;
+
+                if (targetPredicate(target))
+                    return true;
+
+                if (inspectIteratorStateMachine && op == OpCodes.Newobj && target.DeclaringType != null &&
+                    typeof(System.Collections.IEnumerator).IsAssignableFrom(target.DeclaringType))
+                {
+                    MethodInfo moveNext = target.DeclaringType.GetMethod(
+                        "MoveNext",
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    if (moveNext != null && MethodInvokesAny(moveNext, targetPredicate, inspectIteratorStateMachine: false))
+                        return true;
+                }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        return false;
+    }
 }

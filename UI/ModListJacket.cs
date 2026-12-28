@@ -67,6 +67,17 @@ public static class ModListJacket
     private static readonly Color StarCore = new(255, 246, 204);
     private static readonly Color StarArm = new(116, 192, 255);
 
+    private static readonly Vector2[] CardinalOffsets =
+    {
+        new(-1f, 0f), new(1f, 0f), new(0f, -1f), new(0f, 1f)
+    };
+
+    private static readonly Vector2[] InnerGlowOffsets =
+    {
+        new(-1.4f, 0f), new(1.4f, 0f), new(0f, -1.4f), new(0f, 1.4f),
+        new(-1.0f, -1.0f), new(1.0f, -1.0f), new(-1.0f, 1.0f), new(1.0f, 1.0f)
+    };
+
     // Constellation polyline sits in the open middle-right band (x = 96..158 in 240x46 space),
     // to the right of the Enabled toggle (~38%) and left of the Config, Info, and Folder buttons (~76%..98%).
     private const float CompassLogicalX = 158f;
@@ -220,6 +231,8 @@ public static class ModListJacket
         }
     }
 
+    private static float GetHoverEase() => _hoverBlend * _hoverBlend * (3f - 2f * _hoverBlend);
+
     private static void AdvanceAnimation(float t, bool hover)
     {
         float dt = _lastTime < 0f ? 0.016f : t - _lastTime;
@@ -229,7 +242,7 @@ public static class ModListJacket
 
         float target = hover ? 1f : 0f;
         _hoverBlend = MathHelper.Clamp(_hoverBlend + (target - _hoverBlend) * Math.Min(1f, dt * 8.5f), 0f, 1f);
-        float hoverEase = _hoverBlend * _hoverBlend * (3f - 2f * _hoverBlend);
+        float hoverEase = GetHoverEase();
         // Smooth continuous outer compass ring rotation (~12s full turn idle, faster on hover)
         _ringAngle = (_ringAngle + dt * (MathHelper.TwoPi / 12f) * (1f + 1.4f * hoverEase)) % MathHelper.TwoPi;
     }
@@ -252,8 +265,7 @@ public static class ModListJacket
 
         float t = Main.GlobalTimeWrappedHourly;
         AdvanceAnimation(t, self.IsMouseHovering);
-        float hoverEase = _hoverBlend * _hoverBlend * (3f - 2f * _hoverBlend);
-        DrawJacketCard(sb, pixel, rect, t, hoverEase);
+        DrawJacketCard(sb, pixel, rect, t, GetHoverEase());
     }
 
     private static void HookDraw(DrawOrig orig, UIElement self, SpriteBatch sb)
@@ -323,9 +335,12 @@ public static class ModListJacket
         if (self.DynamicallyScaleDownToWidth && textSize.X > inner.Width && textSize.X > 0f)
             scale *= inner.Width / textSize.X;
 
+        float alphaMul = self.TextColor.A / 255f;
+        if (alphaMul <= 0.01f)
+            return;
+
         float t = Main.GlobalTimeWrappedHourly;
-        float hoverEase = _hoverBlend * _hoverBlend * (3f - 2f * _hoverBlend);
-        DrawStyledTitleAndVersion(sb, font, pos, scale, t, hoverEase);
+        DrawStyledTitleAndVersion(sb, font, pos, scale, t, GetHoverEase(), alphaMul);
     }
 
     private static void HookStateTextDrawSelf(DrawOrig orig, UIElement self, SpriteBatch sb)
@@ -361,9 +376,7 @@ public static class ModListJacket
             return;
         }
 
-        float t = Main.GlobalTimeWrappedHourly;
-        float hoverEase = _hoverBlend * _hoverBlend * (3f - 2f * _hoverBlend);
-        DrawGlowingEnabledBadge(sb, self, panelTex, pixel, font, t, hoverEase);
+        DrawGlowingEnabledBadge(sb, self, panelTex, pixel, font, Main.GlobalTimeWrappedHourly, GetHoverEase());
     }
 
     private static void EnsureTitleLayoutCache(string fullText, DynamicSpriteFont font)
@@ -417,23 +430,21 @@ public static class ModListJacket
         return new Color((byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k), (byte)0);
     }
 
-    private static void DrawStyledTitleAndVersion(SpriteBatch sb, DynamicSpriteFont font, Vector2 pos, float scale, float t, float hoverEase)
+    private static void DrawStyledTitleAndVersion(SpriteBatch sb, DynamicSpriteFont font, Vector2 pos, float scale, float t, float hoverEase, float alphaMul)
     {
         Vector2 titleScaleVec = new(scale);
 
         // Subtle warm starlight halo behind the title only when hovering the card.
         if (hoverEase > 0.02f)
         {
-            Color hoverHalo = AdditiveGlow(GoldHi, 0.075f * hoverEase);
-            sb.DrawString(font, _cachedTitleText, pos + new Vector2(-1.2f, 0f), hoverHalo, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
-            sb.DrawString(font, _cachedTitleText, pos + new Vector2(1.2f, 0f), hoverHalo, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
-            sb.DrawString(font, _cachedTitleText, pos + new Vector2(0f, -1.2f), hoverHalo, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
-            sb.DrawString(font, _cachedTitleText, pos + new Vector2(0f, 1.2f), hoverHalo, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
+            Color hoverHalo = AdditiveGlow(GoldHi, 0.075f * hoverEase * alphaMul);
+            for (int i = 0; i < CardinalOffsets.Length; i++)
+                sb.DrawString(font, _cachedTitleText, pos + CardinalOffsets[i] * 1.2f, hoverHalo, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
         }
 
         // Subtle drop shadow + crisp midnight outline for effortless readability over the blueprint grid.
-        sb.DrawString(font, _cachedTitleText, pos + new Vector2(0f, 1.5f * scale), new Color(10, 8, 22) * 0.60f, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
-        ChatManager.DrawColorCodedStringShadow(sb, font, _cachedTitleText, pos, new Color(12, 10, 24) * 0.96f, 0f, Vector2.Zero, titleScaleVec, -1f, 1.5f);
+        sb.DrawString(font, _cachedTitleText, pos + new Vector2(0f, 1.5f * scale), new Color(10, 8, 22) * (0.60f * alphaMul), 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
+        ChatManager.DrawColorCodedStringShadow(sb, font, _cachedTitleText, pos, new Color(12, 10, 24) * (0.96f * alphaMul), 0f, Vector2.Zero, titleScaleVec, -1f, 1.5f);
 
         int len = _cachedTitleGlyphs.Length;
         for (int i = 0; i < len; i++)
@@ -442,7 +453,7 @@ public static class ModListJacket
             if (glyph.Length == 0 || char.IsWhiteSpace(glyph[0]))
                 continue;
 
-            Color charColor = ToXnaColor(ModListJacketMath.ComputeTitleCharColor(t, i, len, hoverEase));
+            Color charColor = ToXnaColor(ModListJacketMath.ComputeTitleCharColor(t, i, len, hoverEase)) * alphaMul;
             Vector2 charPos = new(pos.X + _cachedTitleOffsets[i] * scale, pos.Y);
             sb.DrawString(font, glyph, charPos, charColor, 0f, Vector2.Zero, titleScaleVec, SpriteEffects.None, 0f);
         }
@@ -458,8 +469,8 @@ public static class ModListJacket
         float baselineShift = (_cachedTitleSize.Y * scale - _cachedVersionSize.Y * versionScale) * 0.72f;
         Vector2 versionPos = new(pos.X + _cachedTitleSize.X * scale + gap, pos.Y + baselineShift);
 
-        Color versionColor = ToXnaColor(ModListJacketMath.ComputeVersionColor(t, hoverEase));
-        ChatManager.DrawColorCodedStringShadow(sb, font, _cachedVersionText, versionPos, new Color(12, 10, 24) * 0.88f, 0f, Vector2.Zero, versionScaleVec, -1f, 1.35f);
+        Color versionColor = ToXnaColor(ModListJacketMath.ComputeVersionColor(t, hoverEase)) * alphaMul;
+        ChatManager.DrawColorCodedStringShadow(sb, font, _cachedVersionText, versionPos, new Color(12, 10, 24) * (0.88f * alphaMul), 0f, Vector2.Zero, versionScaleVec, -1f, 1.35f);
         sb.DrawString(font, _cachedVersionText, versionPos, versionColor, 0f, Vector2.Zero, versionScaleVec, SpriteEffects.None, 0f);
     }
 
@@ -474,7 +485,7 @@ public static class ModListJacket
     {
         CalculatedStyle dims = stateEl.GetDimensions();
         Vector2 pos = dims.Position();
-        float width = stateEl.Width.Pixels;
+        float width = dims.Width > 0f ? dims.Width : stateEl.Width.Pixels;
         int panelH = panelTex.Height;
 
         float pulse = ModListJacketMath.ComputeEnabledGlowPulse(t);
@@ -505,20 +516,12 @@ public static class ModListJacket
 
         // Backlit emerald bloom behind the crisp dark outline so letters genuinely glow without blurring.
         Color outerGlow = AdditiveGlow(EmeraldMid, 0.045f + 0.045f * glowStrength);
-        sb.DrawString(font, label, textPos + new Vector2(-2.4f, 0f), outerGlow);
-        sb.DrawString(font, label, textPos + new Vector2(2.4f, 0f), outerGlow);
-        sb.DrawString(font, label, textPos + new Vector2(0f, -2.4f), outerGlow);
-        sb.DrawString(font, label, textPos + new Vector2(0f, 2.4f), outerGlow);
+        for (int i = 0; i < CardinalOffsets.Length; i++)
+            sb.DrawString(font, label, textPos + CardinalOffsets[i] * 2.4f, outerGlow);
 
         Color innerGlow = AdditiveGlow(EmeraldHi, 0.042f + 0.048f * glowStrength);
-        sb.DrawString(font, label, textPos + new Vector2(-1.4f, 0f), innerGlow);
-        sb.DrawString(font, label, textPos + new Vector2(1.4f, 0f), innerGlow);
-        sb.DrawString(font, label, textPos + new Vector2(0f, -1.4f), innerGlow);
-        sb.DrawString(font, label, textPos + new Vector2(0f, 1.4f), innerGlow);
-        sb.DrawString(font, label, textPos + new Vector2(-1.0f, -1.0f), innerGlow);
-        sb.DrawString(font, label, textPos + new Vector2(1.0f, -1.0f), innerGlow);
-        sb.DrawString(font, label, textPos + new Vector2(-1.0f, 1.0f), innerGlow);
-        sb.DrawString(font, label, textPos + new Vector2(1.0f, 1.0f), innerGlow);
+        for (int i = 0; i < InnerGlowOffsets.Length; i++)
+            sb.DrawString(font, label, textPos + InnerGlowOffsets[i], innerGlow);
 
         // Crisp deep emerald-midnight outline + luminous emerald foreground.
         ChatManager.DrawColorCodedStringShadow(sb, font, label, textPos, new Color(8, 22, 16) * 0.94f, 0f, Vector2.Zero, Vector2.One, -1f, 1.5f);
