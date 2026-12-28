@@ -101,7 +101,7 @@ public sealed partial class PlannerUIState
             });
             OwnershipScanner.ScanIfStale(player, 0, force: true);
             InvalidateGrindCache();
-            ShowToast($"Cleared {removed} owned items from Grind Planner");
+            ShowToast($"Cleared {removed} owned {(removed == 1 ? "item" : "items")} from Grind Planner");
         }
 
         Rectangle rescanBtn = new(clearOwnedBtn.Right + 6, ay, 116, 28);
@@ -119,7 +119,7 @@ public sealed partial class PlannerUIState
         if (mp.PinnedGrindIds.Count == 0)
         {
             DrawCleanTextCentered(sb,
-                "Grind Planner is empty.\nRight-click any item in Obtainable, click 'Pin Missing' on a Recipe,\nor click 'Pin Miss' on a Build to generate a farm & craft plan.",
+                "Grind Planner is empty.\nRight-click any item in Obtainable, click 'Pin Missing' on a Recipe,\nor click 'Pin Missing' on a Build to generate a farm & craft plan.",
                 view, pal.Muted, 0.82f);
             return;
         }
@@ -290,7 +290,7 @@ public sealed partial class PlannerUIState
 
             if (plan.ReadyToCraft.Count > 0)
             {
-                SectionHeader($"1. READY TO CRAFT RIGHT NOW ({plan.ReadyToCraft.Count})", pal.Owned);
+                SectionHeader($"1. READY TO CRAFT ({plan.ReadyToCraft.Count})", pal.Owned);
                 foreach (CraftActionStep step in plan.ReadyToCraft)
                     ActionItemRow(step.ItemType, $"{step.DisplayName} x{step.MissingCount}", $"@ {step.StationName}", pal.Owned);
                 y += 8;
@@ -298,7 +298,7 @@ public sealed partial class PlannerUIState
 
             if (plan.NpcPurchases.Count > 0)
             {
-                int totalCopper = plan.NpcPurchases.Sum(g => g.TotalCopper);
+                long totalCopper = plan.NpcPurchases.Sum(g => g.TotalCopper);
                 SectionHeader($"2. BUY FROM TOWN NPCS (Est. Total: {GrindPlanner.FormatCoins(totalCopper)})", pal.Accent);
                 foreach (NpcBuyGroup grp in plan.NpcPurchases)
                 {
@@ -306,7 +306,7 @@ public sealed partial class PlannerUIState
                     y += 22;
                     foreach (NpcBuyItem it in grp.Items)
                         ActionItemRow(it.ItemType, $"{it.DisplayName} x{it.CountNeeded}",
-                            $"{GrindPlanner.FormatCoins(it.UnitPriceCopper * it.CountNeeded)} {(it.InStockNow ? "[Stock]" : "[Locked]")}",
+                            $"{GrindPlanner.FormatCoins((long)it.UnitPriceCopper * it.CountNeeded)} {(it.InStockNow ? "[Stock]" : "[Locked]")}",
                             it.InStockNow ? pal.Owned : pal.Missing);
                 }
                 y += 8;
@@ -314,7 +314,7 @@ public sealed partial class PlannerUIState
 
             if (plan.MobFarms.Count > 0)
             {
-                SectionHeader($"3. MOBS & BOSSES TO FARM ({plan.MobFarms.Count} targets)", pal.Missing);
+                SectionHeader($"3. MOBS & BOSSES TO FARM ({plan.MobFarms.Count} {(plan.MobFarms.Count == 1 ? "target" : "targets")})", pal.Missing);
                 foreach (MobFarmGroup grp in plan.MobFarms)
                 {
                     string bio = string.IsNullOrEmpty(grp.Biomes) ? "" : $"  [{grp.Biomes}]";
@@ -351,7 +351,7 @@ public sealed partial class PlannerUIState
 
             if (plan.StationsNeeded.Count > 0)
             {
-                SectionHeader($"5. CRAFTING STATIONS REFERENCED ({plan.StationsNeeded.Count})", pal.Muted);
+                SectionHeader($"5. MISSING CRAFTING STATIONS ({plan.StationsNeeded.Count})", pal.Muted);
                 DrawWrappedText(sb, string.Join(", ", plan.StationsNeeded), new Vector2(view.X + 10, y), view.Width - 20, Color.White, 0.76f, 3);
                 y += 42;
             }
@@ -374,7 +374,7 @@ public sealed partial class PlannerUIState
         GrindActionKind.Craft => "CRAFT",
         GrindActionKind.Buy => "BUY",
         GrindActionKind.Farm => "FARM",
-        GrindActionKind.Shimmer => "SHIM",
+        GrindActionKind.Shimmer => "SHIMMER",
         GrindActionKind.OpenBag => "OPEN",
         GrindActionKind.Mine => "MINE",
         _ => "FIND"

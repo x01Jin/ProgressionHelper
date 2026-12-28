@@ -137,7 +137,11 @@ public sealed class ProgressionRulesTests
     [InlineData("mods.calamitymod.misc.tier3arsenalrecipecondition", true)]
     [InlineData("you don't have sufficient knowledge to create this yet", true)]
     [InlineData("after defeating skeletron", true)]
+    [InlineData("after defeating polterghast in the dungeon", true)]
+    [InlineData("after defeating astrum deus", true)]
     [InlineData("in hardmode", true)]
+    [InlineData("in dungeon", false)]
+    [InlineData("in astral infection", false)]
     [InlineData("in snow", false)]
     [InlineData("in jungle", false)]
     [InlineData("near water", false)]
@@ -156,5 +160,30 @@ public sealed class ProgressionRulesTests
     public void StripTerrariaTags_RemovesChatColorAndIconMarkup(string input, string expected)
     {
         Assert.Equal(expected, ProgressionRules.StripTerrariaTags(input));
+    }
+
+    [Theory]
+    [InlineData(0L, "Free")]
+    [InlineData(-50L, "Free")]
+    [InlineData(42L, "42c")]
+    [InlineData(150L, "1s 50c")]
+    [InlineData(25050L, "2g 50s")]
+    [InlineData(1_050_200L, "1p 5g 2s")]
+    [InlineData(2_500_030_400L, "2500p 3g 4s")]
+    public void FormatCoins_Handles64BitTotalsWithoutOverflow(long copper, string expected)
+    {
+        Assert.Equal(expected, ProgressionRules.FormatCoins(copper));
+    }
+
+    [Theory]
+    [InlineData("Eye of Cthulhu", "eye-of-cthulhu")]
+    [InlineData("EyeOfCthulhu", "eye-of-cthulhu")]
+    [InlineData("Old One's Army", "old-one-s-army")]
+    [InlineData("???", "")]
+    [InlineData("   ---   ", "")]
+    [InlineData(null, "")]
+    public void NormalizeSlug_ReturnsEmptyForSymbolOnlyInputs(string input, string expected)
+    {
+        Assert.Equal(expected, ProgressionRules.NormalizeSlug(input));
     }
 }

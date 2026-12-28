@@ -5,19 +5,19 @@
 <h1 align="center">Progression Helper</h1>
 
 <p align="center">
-  A client-side tModLoader mod that shows what gear, items, and upgrades you can obtain right now in your world without spoiling undefeated bosses.
+  A client-side tModLoader mod that tracks your current world stage and filters items down to what you can obtain right now across vanilla and modded packs.
 </p>
 
-Modded Terraria packs add thousands of items, new classes, conditional shops, and multi-stage events. Checking wikis spoils later bosses, and recipe browsers show every item in the modpack even when you cannot get it yet. Progression Helper reads your live world state and filters everything down to what you can actually earn at your current stage.
+Instead of digging through full modpack item lists or guessing what unlocked after a boss kill, Progression Helper reads your active world state, storage, and installed mods in one window.
 
 ## What it does
 
-- **Spoiler-safe boss and event tracker.** Lists bosses, mini-bosses, and events in order. Undefeated fights stay hidden as `???` while No Spoilers mode is on, and recurring events like Blood Moon or Goblin Army unlock higher-tier drops only when your world reaches them.
-- **Live obtainable item catalog.** Shows only the weapons, armor, accessories, potions, tools, and materials reachable right now through bosses, enemies, Town NPC shops, Traveling Merchant stock, fishing, Angler quests, tree shaking, world chests, mining, crates, Shimmer, and crafting. Works out of the box with vanilla and modded content.
-- **Smart class and weapon filters.** Picks up vanilla and modded classes (such as Rogue, Bard, or Healer). Choosing a class narrows the weapon type filter to match it, so Summoner splits into Minions, Whips, Sentries, and Active Summons, and Melee splits into True Melee, Swords, Spears, Yoyos, Boomerangs, Flails, and Projectile Melee.
-- **Owned item tracking.** Checks your inventory, equipped gear, extra modded accessory slots, personal banks, Magic Storage, and base chests so you see what you already own and what is still missing. Unlooted world chests do not count as owned.
-- **Interactive acquisition graph.** Opens a pan-and-zoom graph for any item. Trace crafting recipes, ingredients, mob drops (with enemy sprites), Town NPC shops, loot bags, Shimmer transforms, and world tiles in one view.
-- **Progression compass and grind planner.** Pin items you want to build an Action Plan grouped by crafts, shop buys, mob farms, and materials. The Tools tab highlights your next boss gate, available pickaxe or wings upgrades, and missing permanent character upgrades, and supports custom JSON build profiles and themes.
+- **Boss and event tracker.** Lists bosses, mini-bosses, and events in progression order, with an optional `No Spoilers` toggle that hides undefeated stages as `???`. Recurring events unlock higher-tier drops only after your world reaches them.
+- **Obtainable item catalog.** Filters weapons, armor, accessories, potions, tools, and materials to items reachable at your current stage across drops, shops, fishing, world tiles, chests, crates, Shimmer, and crafting.
+- **Class and weapon type filters.** Detects vanilla and modded classes (such as Rogue, Bard, or Healer) automatically and narrows the weapon type menu to match (such as Minion, Whip, Sentry, and Active Summon for Summoner, or True Melee, Swords, Spears, and Yoyos for Melee).
+- **Owned item tracking.** Scans your inventory, equipped gear, extra modded accessory slots, personal banks, Magic Storage, and base chests so you can see what you own and what is missing. Unlooted world chests do not count as owned.
+- **Interactive acquisition graph.** Opens a pan-and-zoom graph for any item showing crafting recipes, ingredients, mob drops with enemy sprites, Town NPC shops, loot bags, Shimmer transforms, and world tiles.
+- **Grind planner and progression compass.** Pin items to build an Action Plan grouped by crafts, shop buys, mob farms, and materials. The Tools tab tracks your next boss gate, pickaxe and wings upgrades, permanent character upgrades, and custom JSON builds or themes.
 
 ## Dependencies
 

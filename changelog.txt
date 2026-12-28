@@ -1,6 +1,14 @@
+v0.2.1
+- Fixed multiplayer chest release sync, NPC talk cleanup, and dedicated-server guard in PostAddRecipes.
+- Fixed world tile rescanning after modded boss kills, pickaxe supply upgrades when holding an ore, RecipeGroup resolution in the Grind Planner and Acquisition Graph, and condition evaluation for modded boss gates.
+- Fixed No Spoilers masking in the right-hand Inspector for locked Town NPC shops, Shimmer sources, and locked crafting recipes.
+- Fixed off-thread RasterizerState disposal on unload, scissor viewport clamping, null JSON build list normalization, 64-bit shop coin totals, Eye of Cthulhu boss head lookup, and empty-slug stage resolution.
+- Reduced per-frame UI allocations by caching stage head icons, hover tooltip items, filtered stage/dropdown lists, ModListJacket row lookups, and deterministic modded Traveling Merchant probes.
+- Cleaned up compiler warnings and tightened UI, localization, and Workshop copy.
+
 v0.2.0
 - Initial Steam Workshop release.
-- Spoiler-safe boss and event tracker using Boss Checklist (required dependency).
+- Boss and event tracker using Boss Checklist (required dependency) with an optional No Spoilers toggle.
 - Live obtainable catalog across vanilla and modded content with class and weapon sub-type filters.
 - Inventory, bank, extra accessory slot, base chest, and optional Magic Storage ownership tracking.
 - Interactive pan-and-zoom acquisition graph with live item and enemy sprites.

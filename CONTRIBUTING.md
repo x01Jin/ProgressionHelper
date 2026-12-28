@@ -44,6 +44,7 @@ If tModLoader is currently open and holding `ProgressionHelper.tmod`, `tModLoade
 Before opening a pull request:
 
 1. Compile with 0 errors and 0 warnings.
-2. Reload in-game (Build + Reload) and verify `tModLoader-Logs/client.log` reports zero errors or warnings from `ProgressionHelper`.
-3. Check affected items in the Obtainable tab, Right Inspector, and Acquisition Graph under both Unlocked and All scopes, with No Spoilers on and off.
-4. When changing progression logic, test at least two progression states (for example, Pre-Hardmode Pre-Evil Boss and Hardmode) and check both Crimson and Corruption worlds for evil-gated content.
+2. Run unit tests in both Debug and Release (`dotnet test tests/ProgressionHelper.Tests/ProgressionHelper.Tests.csproj -c Debug` and `-c Release`).
+3. Reload in-game (Build + Reload) and verify `tModLoader-Logs/client.log` reports zero errors or warnings from `ProgressionHelper`.
+4. Check affected items in the Obtainable tab, Right Inspector, and Acquisition Graph across `Unlocked Now`, `New @ Stage`, and `Up To Stage` scopes, with No Spoilers on and off.
+5. When changing progression logic, test at least two progression states (for example, Pre-Hardmode Pre-Evil Boss and Hardmode) and check both Crimson and Corruption worlds for evil-gated content.

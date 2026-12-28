@@ -184,29 +184,33 @@ public sealed partial class PlannerUIState
             SetVanillaItemTooltip(_graphRootItemType);
 
         // Right toolbar controls (right-to-left), computed first so title width avoids overlap.
+        bool compactBar = toolbar.Width < 1020;
         Rectangle closeBtn = new(toolbar.Right - 36, toolbar.Y + 9, 30, 30);
         Rectangle zoomInBtn = new(closeBtn.X - 34, toolbar.Y + 9, 28, 30);
-        Rectangle zoomLblRect = new(zoomInBtn.X - 48, toolbar.Y + 9, 46, 30);
+        Rectangle zoomLblRect = new(zoomInBtn.X - 46, toolbar.Y + 9, 44, 30);
         Rectangle zoomOutBtn = new(zoomLblRect.X - 30, toolbar.Y + 9, 28, 30);
-        Rectangle resetBtn = new(zoomOutBtn.X - 54, toolbar.Y + 9, 48, 30);
-        Rectangle fitBtn = new(resetBtn.X - 50, toolbar.Y + 9, 44, 30);
-        Rectangle pinMissBtn = new(fitBtn.X - 96, toolbar.Y + 9, 90, 30);
-        Rectangle depthBtn = new(pinMissBtn.X - 78, toolbar.Y + 9, 72, 30);
-        Rectangle altRoutesBtn = new(depthBtn.X - 90, toolbar.Y + 9, 84, 30);
-        Rectangle allMobsBtn = new(altRoutesBtn.X - 80, toolbar.Y + 9, 74, 30);
-        Rectangle hideOwnedBtn = new(allMobsBtn.X - 94, toolbar.Y + 9, 88, 30);
+        Rectangle resetBtn = new(zoomOutBtn.X - (compactBar ? 46 : 54), toolbar.Y + 9, compactBar ? 42 : 48, 30);
+        Rectangle fitBtn = new(resetBtn.X - (compactBar ? 40 : 50), toolbar.Y + 9, compactBar ? 36 : 44, 30);
+        Rectangle pinMissBtn = new(fitBtn.X - (compactBar ? 86 : 96), toolbar.Y + 9, compactBar ? 82 : 90, 30);
+        Rectangle depthBtn = new(pinMissBtn.X - (compactBar ? 68 : 78), toolbar.Y + 9, compactBar ? 64 : 72, 30);
+        Rectangle altRoutesBtn = new(depthBtn.X - (compactBar ? 78 : 90), toolbar.Y + 9, compactBar ? 74 : 84, 30);
+        Rectangle allMobsBtn = new(altRoutesBtn.X - (compactBar ? 70 : 80), toolbar.Y + 9, compactBar ? 66 : 74, 30);
+        Rectangle hideOwnedBtn = new(allMobsBtn.X - (compactBar ? 82 : 94), toolbar.Y + 9, compactBar ? 78 : 88, 30);
 
         ProgressionGraph.ItemsById.TryGetValue(_graphRootItemType, out ItemNode rootItemNode);
         string rootName = rootItemNode?.DisplayName ?? Lang.GetItemNameValue(_graphRootItemType);
         string modTag = rootItemNode?.ModName ?? "Terraria";
-        int titleAvailPx = Math.Max(120, hideOwnedBtn.X - (rootIconBox.Right + 18));
-        DrawCleanText(sb, Truncate($"GRAPH: {rootName}", Math.Max(14, titleAvailPx / 8)), new Vector2(rootIconBox.Right + 10, toolbar.Y + 6), pal.Accent, 0.88f);
+        int titleAvailPx = Math.Max(0, hideOwnedBtn.X - (rootIconBox.Right + 14));
+        if (titleAvailPx >= 48)
+        {
+            DrawCleanText(sb, Truncate($"GRAPH: {rootName}", Math.Max(6, titleAvailPx / 8)), new Vector2(rootIconBox.Right + 10, toolbar.Y + 6), pal.Accent, 0.88f);
 
-        string statSummary = _activeGraph != null
-            ? $"{modTag} | {_activeGraph.Nodes.Count} nodes | {_activeGraph.MobSourceCount} mobs | {(rootOwn.TotalOwnedNow > 0 ? $"Owned ({rootOwn.FormatLocations()})" : "Missing")}"
-            : modTag;
-        DrawCleanText(sb, Truncate(statSummary, Math.Max(16, titleAvailPx / 6)), new Vector2(rootIconBox.Right + 10, toolbar.Y + 26),
-            rootOwn.TotalOwnedNow > 0 ? pal.Owned : pal.Muted, 0.72f);
+            string statSummary = _activeGraph != null
+                ? $"{modTag} | {_activeGraph.Nodes.Count} nodes | {_activeGraph.MobSourceCount} mobs | {(rootOwn.TotalOwnedNow > 0 ? $"Owned ({rootOwn.FormatLocations()})" : "Missing")}"
+                : modTag;
+            DrawCleanText(sb, Truncate(statSummary, Math.Max(8, titleAvailPx / 6)), new Vector2(rootIconBox.Right + 10, toolbar.Y + 26),
+                rootOwn.TotalOwnedNow > 0 ? pal.Owned : pal.Muted, 0.72f);
+        }
 
         if (DrawButton(sb, closeBtn, "X", pal, pal.Missing, mouse, leftClick))
         {
@@ -286,7 +290,7 @@ public sealed partial class PlannerUIState
             }
             OwnershipScanner.ScanIfStale(player, 0, force: true);
             InvalidateGrindCache();
-            ShowToast(added > 0 ? $"Pinned {added} missing item(s) from graph" : "All missing graph items are already pinned");
+            ShowToast(added > 0 ? $"Pinned {added} missing {(added == 1 ? "item" : "items")} from graph" : "All missing graph items are already pinned");
         }
 
         // Canvas pan and cursor-anchored zoom

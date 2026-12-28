@@ -39,6 +39,8 @@ public sealed class StageEntry
     public int RelicId { get; init; }
     public int IconItemFallback { get; set; }
     public Func<Texture2D> CustomHeadIconFunc { get; set; }
+    private Texture2D _cachedHeadTexture;
+    private bool _headTextureResolved;
 
     public bool IsDowned()
     {
@@ -50,11 +52,24 @@ public sealed class StageEntry
 
     public Texture2D TryGetHeadTexture()
     {
+        if (_headTextureResolved)
+            return _cachedHeadTexture;
+
         if (Kind == StageKind.Start)
         {
             int guideHead = NPC.TypeToDefaultHeadIndex(NPCID.Guide);
             if (guideHead > 0 && guideHead < TextureAssets.NpcHead.Length)
-                return TextureAssets.NpcHead[guideHead].Value;
+            {
+                Asset<Texture2D> guideAsset = TextureAssets.NpcHead[guideHead];
+                if (guideAsset != null && !guideAsset.IsLoaded)
+                    return null;
+                if (guideAsset?.Value != null)
+                {
+                    _cachedHeadTexture = guideAsset.Value;
+                    _headTextureResolved = true;
+                    return _cachedHeadTexture;
+                }
+            }
         }
 
         if (CustomHeadIconFunc != null)
@@ -62,11 +77,17 @@ public sealed class StageEntry
             try
             {
                 Texture2D custom = CustomHeadIconFunc();
-                if (custom != null) return custom;
+                if (custom != null)
+                {
+                    _cachedHeadTexture = custom;
+                    _headTextureResolved = true;
+                    return _cachedHeadTexture;
+                }
             }
             catch { }
         }
 
+        bool anyUnloadedAsset = false;
         foreach (int npcId in NpcIds)
         {
             if (npcId <= 0 || npcId >= NPCLoader.NPCCount)
@@ -75,13 +96,25 @@ public sealed class StageEntry
             int bossHead = ContentSamples.NpcsByNetId != null && ContentSamples.NpcsByNetId.TryGetValue(npcId, out NPC sampleNpc)
                 ? sampleNpc.GetBossHeadTextureIndex()
                 : -1;
-            if (bossHead > 0 && bossHead < TextureAssets.NpcHeadBoss.Length)
+            if (bossHead >= 0 && bossHead < TextureAssets.NpcHeadBoss.Length)
             {
                 Asset<Texture2D> asset = TextureAssets.NpcHeadBoss[bossHead];
+                if (asset != null && !asset.IsLoaded)
+                {
+                    anyUnloadedAsset = true;
+                    continue;
+                }
                 if (asset?.Value != null)
-                    return asset.Value;
+                {
+                    _cachedHeadTexture = asset.Value;
+                    _headTextureResolved = true;
+                    return _cachedHeadTexture;
+                }
             }
         }
+
+        if (!anyUnloadedAsset)
+            _headTextureResolved = true;
 
         return null;
     }
@@ -364,6 +397,9 @@ public static class BossDiscovery
             return exact;
 
         string slug = NormalizeSlug(keyOrSlug);
+        if (string.IsNullOrEmpty(slug))
+            return null;
+
         if (BySlug.TryGetValue(slug, out StageEntry bySlug))
             return bySlug;
 
@@ -373,16 +409,20 @@ public static class BossDiscovery
 
         // Match slugs that omit a leading "the-" article (for example "destroyer" -> "the-destroyer").
         string stripped = slug.StartsWith("the-", StringComparison.OrdinalIgnoreCase) ? slug[4..] : slug;
-        if (BySlug.TryGetValue("the-" + stripped, out StageEntry withArticle))
-            return withArticle;
-        if (BySlug.TryGetValue(stripped, out StageEntry withoutArticle))
-            return withoutArticle;
-
-        foreach (StageEntry s in Stages)
+        if (!string.IsNullOrEmpty(stripped))
         {
-            if (s.Slug.Contains(stripped, StringComparison.OrdinalIgnoreCase) ||
-                stripped.Contains(s.Slug, StringComparison.OrdinalIgnoreCase))
-                return s;
+            if (BySlug.TryGetValue("the-" + stripped, out StageEntry withArticle))
+                return withArticle;
+            if (BySlug.TryGetValue(stripped, out StageEntry withoutArticle))
+                return withoutArticle;
+
+            foreach (StageEntry s in Stages)
+            {
+                if (!string.IsNullOrEmpty(s.Slug) &&
+                    (s.Slug.Contains(stripped, StringComparison.OrdinalIgnoreCase) ||
+                     stripped.Contains(s.Slug, StringComparison.OrdinalIgnoreCase)))
+                    return s;
+            }
         }
 
         return null;
@@ -409,29 +449,7 @@ public static class BossDiscovery
         return latest;
     }
 
-    public static string NormalizeSlug(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return "";
-        var sb = new StringBuilder();
-        bool prevDash = false;
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            if (char.IsLetterOrDigit(c))
-            {
-                if (i > 0 && char.IsUpper(c) && char.IsLower(text[i - 1]) && !prevDash)
-                    sb.Append('-');
-                sb.Append(char.ToLowerInvariant(c));
-                prevDash = false;
-            }
-            else if (!prevDash && sb.Length > 0)
-            {
-                sb.Append('-');
-                prevDash = true;
-            }
-        }
-        return sb.ToString().Trim('-');
-    }
+    public static string NormalizeSlug(string text) => ProgressionRules.NormalizeSlug(text);
 
     private static string ExtractText(Dictionary<string, object> info, string key, string fallback)
     {

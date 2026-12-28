@@ -703,7 +703,7 @@ public static partial class ProgressionGraph
             else if (sample.useStyle == ItemUseStyleID.Swing || !sample.noMelee)
                 AddSub("Swords", setPrimary: !isTrueMelee);
 
-            if (sample.shoot > 0 && !isTrueMelee && !isYoyo && !isBoomerang && !isFlail && !isShortsword)
+            if (sample.shoot > ProjectileID.None && !isTrueMelee && !isYoyo && !isBoomerang && !isFlail && !isShortsword)
                 AddSub("Projectile Melee", setPrimary: string.IsNullOrEmpty(node.PrimaryWeaponType));
 
             if (node.WeaponSubTypes.Count == 0)
@@ -881,7 +881,7 @@ public static partial class ProgressionGraph
         return p;
     }
 
-    private static float EstimateDropConditionsProgression(List<IItemDropRuleCondition> conds, int rare)
+    private static float EstimateDropConditionsProgression(List<IItemDropRuleCondition> conds)
     {
         float p = 0f;
         if (conds != null)

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using Terraria;
 using Terraria.DataStructures;
+using Terraria.ID;
 using Terraria.ModLoader;
 
 namespace ProgressionHelper.Core;
@@ -46,7 +47,7 @@ public sealed class OwnershipInfo
         if (Safe > 0) parts.Add($"Safe x{Safe}");
         if (DefendersForge > 0) parts.Add($"Forge x{DefendersForge}");
         if (MagicStorage > 0) parts.Add($"Magic Storage x{MagicStorage}");
-        if (WorldChests > 0) parts.Add($"World Chest x{WorldChests}");
+        if (WorldChests > 0) parts.Add($"Base Chest x{WorldChests}");
         if (parts.Count == 0)
             return EverAcquired ? "Previously acquired (not stored)" : "Not owned yet";
         return string.Join(" | ", parts);
@@ -55,6 +56,7 @@ public sealed class OwnershipInfo
 
 public static class OwnershipScanner
 {
+    private static readonly OwnershipInfo EmptyMissing = new();
     private static readonly Dictionary<int, OwnershipInfo> Cache = new();
     private static readonly Dictionary<int, int> HeavyMagicStorage = new();
     private static readonly Dictionary<int, int> HeavyWorldChests = new();
@@ -68,7 +70,6 @@ public static class OwnershipScanner
     public static int WorldChestsScanned { get; private set; }
     public static int LastLightScanTick { get; private set; } = -999;
     public static int LastHeavyScanTick { get; private set; } = -999;
-    public static int ScanVersion { get; private set; } = 0;
     private static int _lastInventoryHash = 0;
     private static int _lastHeavyHash = 0;
 
@@ -87,7 +88,6 @@ public static class OwnershipScanner
         LastHeavyScanTick = -999;
         _lastInventoryHash = 0;
         _lastHeavyHash = 0;
-        ScanVersion++;
     }
 
     public static void ResetWorldChests()
@@ -128,13 +128,61 @@ public static class OwnershipScanner
         if (Cache.TryGetValue(itemType, out OwnershipInfo info))
             return info;
 
+        // Once ScanIfStale has populated Cache, every owned, acquired, and pinned item is in Cache.
+        if (Cache.Count > 0 || mp == null)
+            return EmptyMissing;
+
         string fullId = ProgressionGraph.GetFullId(itemType);
+        if (string.IsNullOrEmpty(fullId))
+            return EmptyMissing;
+
+        bool acq = mp.AcquiredItemIds.Contains(fullId);
+        bool pin = mp.IsPinned(fullId);
+        if (!acq && !pin)
+            return EmptyMissing;
+
         return new OwnershipInfo
         {
             ItemType = itemType,
-            EverAcquired = mp != null && !string.IsNullOrEmpty(fullId) && mp.AcquiredItemIds.Contains(fullId),
-            IsPinned = mp != null && !string.IsNullOrEmpty(fullId) && mp.PinnedGrindIds.Contains(fullId)
+            EverAcquired = acq,
+            IsPinned = pin
         };
+    }
+
+    public static int GetMaxOwnedPickPower(Player player, int defaultPower = 35)
+    {
+        int maxPick = defaultPower;
+        if (player != null)
+        {
+            void CheckArr(Item[] arr)
+            {
+                if (arr == null) return;
+                for (int i = 0; i < arr.Length; i++)
+                {
+                    Item it = arr[i];
+                    if (it != null && !it.IsAir && it.pick > maxPick)
+                        maxPick = it.pick;
+                }
+            }
+            CheckArr(player.inventory);
+            CheckArr(player.bank?.item);
+            CheckArr(player.bank2?.item);
+            CheckArr(player.bank3?.item);
+            CheckArr(player.bank4?.item);
+            if (Main.mouseItem != null && !Main.mouseItem.IsAir && Main.mouseItem.pick > maxPick)
+                maxPick = Main.mouseItem.pick;
+        }
+
+        foreach (var kv in Cache)
+        {
+            if (kv.Value.TotalOwnedNow > 0 &&
+                ProgressionGraph.ItemsById.TryGetValue(kv.Key, out ItemNode node) &&
+                node.PickPower > maxPick)
+            {
+                maxPick = node.PickPower;
+            }
+        }
+        return maxPick;
     }
 
     public static bool ScanIfStale(Player player, int lightIntervalTicks = 15, bool force = false)
@@ -179,7 +227,6 @@ public static class OwnershipScanner
             return false;
 
         _lastInventoryHash = invHash;
-        ScanVersion++;
 
         Cache.Clear();
         PlannerPlayer mp = player.GetModPlayer<PlannerPlayer>();
@@ -200,7 +247,7 @@ public static class OwnershipScanner
             for (int i = 0; i < items.Length; i++)
             {
                 Item it = items[i];
-                if (it == null || it.IsAir || it.type <= 0) continue;
+                if (it == null || it.IsAir || it.type <= ItemID.None) continue;
                 adder(GetOrCreate(it.type), Math.Max(1, it.stack));
             }
         }
@@ -226,7 +273,7 @@ public static class OwnershipScanner
 
         // Inventory and item currently held on cursor
         AddItems(player.inventory, (o, s) => o.Inventory += s);
-        if (Main.mouseItem != null && !Main.mouseItem.IsAir && Main.mouseItem.type > 0)
+        if (Main.mouseItem != null && !Main.mouseItem.IsAir && Main.mouseItem.type > ItemID.None)
             GetOrCreate(Main.mouseItem.type).Inventory += Math.Max(1, Main.mouseItem.stack);
 
         // Personal banks (piggy bank, safe, defender's forge, void vault)
@@ -244,6 +291,8 @@ public static class OwnershipScanner
         // Update ever-acquired history and pinned status
         if (mp != null)
         {
+            var pinnedSet = new HashSet<string>(mp.PinnedGrindIds, StringComparer.OrdinalIgnoreCase);
+
             foreach (var kv in Cache)
             {
                 string fullId = ProgressionGraph.GetFullId(kv.Key);
@@ -251,7 +300,7 @@ public static class OwnershipScanner
                 if (kv.Value.TotalOwnedNow > 0)
                     mp.AcquiredItemIds.Add(fullId);
                 kv.Value.EverAcquired = mp.AcquiredItemIds.Contains(fullId);
-                kv.Value.IsPinned = mp.PinnedGrindIds.Contains(fullId);
+                kv.Value.IsPinned = pinnedSet.Contains(fullId);
             }
 
             foreach (string fid in mp.AcquiredItemIds)
@@ -263,7 +312,7 @@ public static class OwnershipScanner
                     {
                         ItemType = t,
                         EverAcquired = true,
-                        IsPinned = mp.PinnedGrindIds.Contains(fid)
+                        IsPinned = pinnedSet.Contains(fid)
                     };
                 }
             }
@@ -303,7 +352,7 @@ public static class OwnershipScanner
                 for (int i = 0; i < arr.Length; i++)
                 {
                     Item it = arr[i];
-                    if (it != null && !it.IsAir && it.type > 0)
+                    if (it != null && !it.IsAir && it.type > ItemID.None)
                         h = h * 31 + it.type * 13 + it.stack;
                 }
             }
@@ -360,7 +409,7 @@ public static class OwnershipScanner
                 {
                     foreach (Item it in stored)
                     {
-                        if (it == null || it.IsAir || it.type <= 0) continue;
+                        if (it == null || it.IsAir || it.type <= ItemID.None) continue;
                         HeavyMagicStorage[it.type] = HeavyMagicStorage.TryGetValue(it.type, out int prev)
                             ? prev + Math.Max(1, it.stack) : Math.Max(1, it.stack);
                     }
@@ -414,7 +463,7 @@ public static class OwnershipScanner
             {
                 // Otherwise only accept unlocked chests on player-placed house walls within 70 tiles of a Town NPC home or Magic Storage Heart
                 Tile tile = Main.tile[ch.x, ch.y];
-                bool hasHouseWall = tile.WallType > 0 && tile.WallType < Main.wallHouse.Length && Main.wallHouse[tile.WallType];
+                bool hasHouseWall = tile.WallType > WallID.None && tile.WallType < Main.wallHouse.Length && Main.wallHouse[tile.WallType];
                 if (!hasHouseWall) continue;
 
                 bool nearBase = false;
@@ -433,7 +482,7 @@ public static class OwnershipScanner
             for (int i = 0; i < ch.item.Length; i++)
             {
                 Item it = ch.item[i];
-                if (it == null || it.IsAir || it.type <= 0) continue;
+                if (it == null || it.IsAir || it.type <= ItemID.None) continue;
                 HeavyWorldChests[it.type] = HeavyWorldChests.TryGetValue(it.type, out int prev)
                     ? prev + Math.Max(1, it.stack) : Math.Max(1, it.stack);
             }

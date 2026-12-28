@@ -36,14 +36,14 @@ public static partial class GrindPlanner
         int nextId = 1;
         var pathVisited = new HashSet<int>();
 
-        int BuildNode(int itemType, int reqCount, int depth)
+        int BuildNode(int itemType, int reqCount, int depth, int? ownedOverride = null)
         {
             if (graph.Nodes.Count >= maxNodes) return -1;
             if (pathVisited.Contains(itemType)) return -1;
 
             ProgressionGraph.ItemsById.TryGetValue(itemType, out ItemNode node);
             OwnershipInfo own = OwnershipScanner.Get(itemType, mp);
-            int owned = own.TotalOwnedNow;
+            int owned = ownedOverride ?? own.TotalOwnedNow;
             bool isOwned = owned >= reqCount;
 
             string displayName = node?.DisplayName ?? Lang.GetItemNameValue(itemType);
@@ -102,7 +102,6 @@ public static partial class GrindPlanner
                     ? "By Hand"
                     : string.Join(", ", bestRecipe.RequiredTiles.Select(ProgressionGraph.GetStationName));
                 subtitle = $"@ {stationLabel}";
-                graph.CraftNodeCount++;
             }
             else if (isBaseResource)
             {
@@ -145,8 +144,6 @@ public static partial class GrindPlanner
                     : (WorldSourceScanner.WorldChestItems.Contains(itemType) ? "World Chest / Shrine" : (node?.LiveReason ?? "Explore / World"));
             }
 
-            if (!isOwned) graph.MissingItemCount++;
-
             var gNode = new AcqGraphNode
             {
                 Id = nextId++,
@@ -182,14 +179,15 @@ public static partial class GrindPlanner
 
                 foreach (var (ingType, ingStack) in bestRecipe.Ingredients)
                 {
-                    if (pathVisited.Contains(ingType)) continue;
+                    int resolvedIng = ProgressionGraph.ResolveBestGroupItem(ingType, bestRecipe.AcceptedGroups, mp);
+                    if (pathVisited.Contains(resolvedIng)) continue;
                     int totalNeed = ingStack * craftsNeeded;
-                    int cid = BuildNode(ingType, totalNeed, depth + 1);
+                    int ingOwned = ProgressionGraph.GetOwnedForIngredientOrGroup(ingType, bestRecipe.AcceptedGroups, mp);
+                    int cid = BuildNode(resolvedIng, totalNeed, depth + 1, ownedOverride: ingOwned);
                     if (cid > 0)
                     {
                         gNode.ChildIds.Add(cid);
                         graph.ParentById[cid] = gNode.Id;
-                        int ingOwned = ProgressionGraph.GetOwnedForIngredientOrGroup(ingType, bestRecipe.AcceptedGroups, mp);
                         graph.Edges.Add(new AcqGraphEdge
                         {
                             FromId = gNode.Id,

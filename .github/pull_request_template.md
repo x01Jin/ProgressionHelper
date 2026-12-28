@@ -4,9 +4,10 @@
 
 ## Verification
 
-- [ ] Compiled with `tModLoader.dll -build` (0 errors, 0 warnings)
+- [ ] Compiled with 0 errors and 0 warnings
+- [ ] Passed `dotnet test tests/ProgressionHelper.Tests/ProgressionHelper.Tests.csproj` in Debug and Release
 - [ ] Tested live in-game via **Build + Reload** with zero `client.log` errors
-- [ ] Verified spoiler safety with **No Spoilers** enabled
+- [ ] Verified affected items with **No Spoilers** on and off
 
 ## Checklist
 

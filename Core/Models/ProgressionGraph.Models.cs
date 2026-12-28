@@ -138,7 +138,6 @@ public sealed class ItemNode
     public bool IsFishingCrate { get; init; }
     public bool IsHardmodeCrate { get; init; }
     public float CrateStageRequirement { get; init; }
-    public bool HasVanillaRecipe { get; set; }
     public int Damage { get; init; }
     public float EstimatedDps { get; init; }
     public int Crit { get; init; }

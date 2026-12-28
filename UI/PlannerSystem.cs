@@ -34,6 +34,7 @@ public sealed class PlannerChestTracker : GlobalTile
 public sealed class PlannerSystem : ModSystem
 {
     public static PlannerSystem Instance { get; private set; }
+    private static readonly GameTime DrawGameTime = new();
 
     private UserInterface _ui;
     private PlannerUIState _state;
@@ -62,6 +63,7 @@ public sealed class PlannerSystem : ModSystem
     // Read finalized BossChecklist entries, recipes, and shops across all loaded mods.
     public override void PostAddRecipes()
     {
+        if (Main.dedServ) return;
         BossDiscovery.FinalizeDiscovery(Mod);
         BuildStore.ReloadAll(Mod);
         ProgressionGraph.Build(Mod);
@@ -76,11 +78,19 @@ public sealed class PlannerSystem : ModSystem
         if (IsOpen)
         {
             _openedTick = (int)Main.GameUpdateCount;
-            // Close inventory so Progression Helper opens as its own menu.
+            // Close inventory, active chest (syncing chest release in multiplayer), and NPC chat.
+            Player lp = Main.LocalPlayer;
             Main.playerInventory = false;
-            Main.LocalPlayer.chest = -1;
+            if (lp.chest != -1)
+            {
+                lp.chest = -1;
+                Recipe.FindRecipes();
+                if (Main.netMode == NetmodeID.MultiplayerClient)
+                    NetMessage.SendData(MessageID.SyncPlayerChest, -1, -1, null, -1);
+            }
+            lp.SetTalkNPC(-1);
             Main.npcChatText = "";
-            OwnershipScanner.ScanIfStale(Main.LocalPlayer, 0, force: true);
+            OwnershipScanner.ScanIfStale(lp, 0, force: true);
             ProgressionGraph.RefreshLiveAvailability(force: true);
             _state.OnOpened();
             _ui.SetState(_state);
@@ -99,8 +109,6 @@ public sealed class PlannerSystem : ModSystem
         _state?.ClearTextFocus();
         _ui?.SetState(null);
     }
-
-    public void RefreshData() => _state?.MarkDirty();
 
     public void OnWorldEntered(PlannerPlayer mp)
     {
@@ -246,7 +254,7 @@ public sealed class PlannerSystem : ModSystem
                     PlayerInput.LockVanillaMouseScroll("ProgressionHelper/MainUI");
                     if (Main.LocalPlayer != null && Main.LocalPlayer.active)
                         Main.LocalPlayer.mouseInterface = true;
-                    _ui.Draw(Main.spriteBatch, new GameTime());
+                    _ui.Draw(Main.spriteBatch, DrawGameTime);
                 }
                 return true;
             },

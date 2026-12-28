@@ -24,6 +24,8 @@ public static partial class ProgressionGraph
     public static Dictionary<int, List<int>> TileToPlacingItems { get; } = new();
     public static Dictionary<int, bool> LiveTownNpcAvailable { get; } = new();
     private static readonly HashSet<(int NpcType, int ItemType)> LiveShopRemovedByModifyActiveShop = new();
+    private static readonly HashSet<int> CachedModTravelItems = new();
+    private static int _lastTravelShopProbeSignature = -1;
     private static readonly Dictionary<int, StageEntry> NpcToStageCache = new();
     private static readonly Dictionary<int, (float BestiaryProg, bool IsCorruptOnly, bool IsCrimsonOnly)> NpcMetaCache = new();
     public static bool IsBuilt { get; private set; }
@@ -70,6 +72,8 @@ public static partial class ProgressionGraph
         TileToPlacingItems.Clear();
         LiveTownNpcAvailable.Clear();
         LiveShopRemovedByModifyActiveShop.Clear();
+        CachedModTravelItems.Clear();
+        _lastTravelShopProbeSignature = -1;
         NpcToStageCache.Clear();
         NpcMetaCache.Clear();
         IsBuilt = false;
@@ -175,7 +179,7 @@ public static partial class ProgressionGraph
             if (sample == null || sample.IsAir || string.IsNullOrWhiteSpace(sample.Name))
                 continue;
 
-            if (sample.createTile >= 0)
+            if (sample.createTile != -1)
             {
                 if (!TileStationNames.ContainsKey(sample.createTile))
                     TileStationNames[sample.createTile] = sample.Name;
@@ -200,11 +204,11 @@ public static partial class ProgressionGraph
                 (sample.buffType > 0 || sample.healLife > 0 || sample.healMana > 0 || sample.useStyle == ItemUseStyleID.DrinkLiquid) &&
                 !(sample.buffType > 0 && sample.buffType < Main.vanityPet.Length && Main.vanityPet[sample.buffType]) &&
                 !(sample.buffType > 0 && sample.buffType < Main.lightPet.Length && Main.lightPet[sample.buffType]);
-            Projectile shootProj = (sample.shoot > 0 && ContentSamples.ProjectilesByType != null &&
+            Projectile shootProj = (sample.shoot > ProjectileID.None && ContentSamples.ProjectilesByType != null &&
                 ContentSamples.ProjectilesByType.TryGetValue(sample.shoot, out Projectile sp)) ? sp : null;
 
             bool isWing = sample.wingSlot > 0;
-            bool isWhip = (sample.shoot > 0 && sample.shoot < ProjectileID.Sets.IsAWhip.Length && ProjectileID.Sets.IsAWhip[sample.shoot]) ||
+            bool isWhip = (sample.shoot > ProjectileID.None && sample.shoot < ProjectileID.Sets.IsAWhip.Length && ProjectileID.Sets.IsAWhip[sample.shoot]) ||
                           (shootProj != null && shootProj.aiStyle == ProjAIStyleID.Whip);
             bool isSentry = !isWhip && (sample.sentry || (shootProj != null &&
                 (shootProj.sentry ||
@@ -216,10 +220,10 @@ public static partial class ProgressionGraph
             float projMinionSlots = (shootProj != null && shootProj.minion && shootProj.minionSlots > 0f) ? shootProj.minionSlots : 0f;
             bool isMinion = !isWhip && !isSentry && projMinionSlots > 0f;
             float minionSlots = isMinion ? projMinionSlots : 0f;
-            bool isHook = sample.shoot > 0 && sample.shoot < Main.projHook.Length && Main.projHook[sample.shoot];
+            bool isHook = sample.shoot > ProjectileID.None && sample.shoot < Main.projHook.Length && Main.projHook[sample.shoot];
             bool isLightPet = sample.buffType > 0 && sample.buffType < Main.lightPet.Length && Main.lightPet[sample.buffType];
             bool isTool = sample.pick > 0 || sample.axe > 0 || sample.hammer > 0 || sample.fishingPole > 0 ||
-                          sample.mountType >= 0 || isHook || isLightPet;
+                          sample.mountType != MountID.None || isHook || isLightPet;
 
             PlannerCategory cat = ClassifyCategory(sample, isPotion, isFood, isTool);
             ResolveWeaponClasses(sample, weaponUsedDamageClassIds, out string clsName, out List<string> matchedWeaponClasses, out bool isClasslessWeapon);
@@ -244,7 +248,7 @@ public static partial class ProgressionGraph
             bool isFlask = isPotion && sample.buffType > 0 && sample.Name.Contains("Flask", StringComparison.OrdinalIgnoreCase);
             bool isHealPot = isPotion && sample.healLife > 0;
             bool isManaPot = isPotion && sample.healMana > 0;
-            bool isOreOrBar = (sample.createTile >= 0 && sample.createTile < TileID.Sets.Ore.Length && TileID.Sets.Ore[sample.createTile]) ||
+            bool isOreOrBar = (sample.createTile != -1 && sample.createTile < TileID.Sets.Ore.Length && TileID.Sets.Ore[sample.createTile]) ||
                               sample.Name.EndsWith(" Bar", StringComparison.OrdinalIgnoreCase) ||
                               sample.Name.EndsWith(" Ore", StringComparison.OrdinalIgnoreCase);
             float estDps = sample.damage > 0 ? sample.damage * (60f / Math.Max(4, sample.useTime > 0 ? sample.useTime : 20)) : 0f;
@@ -283,7 +287,7 @@ public static partial class ProgressionGraph
                 IsHealingPotion = isHealPot,
                 IsManaPotion = isManaPot,
                 IsHook = isHook,
-                IsMount = sample.mountType >= 0,
+                IsMount = sample.mountType != MountID.None,
                 IsLightPet = isLightPet,
                 IsAutoReuse = sample.autoReuse,
                 IsOreOrBar = isOreOrBar,
@@ -415,7 +419,7 @@ public static partial class ProgressionGraph
             {
                 if (!ItemsById.TryGetValue(dri.itemId, out ItemNode node)) continue;
                 bool isEventNpc = isBossNpc && bossStage.Kind == StageKind.Event;
-                float dropCondProg = EstimateDropConditionsProgression(dri.conditions, node.Rare);
+                float dropCondProg = EstimateDropConditionsProgression(dri.conditions);
                 float estProg = isBossNpc
                     ? (isEventNpc ? Math.Max(bossStage.Progression, Math.Max(dropCondProg, EstimateRarityProgression(node.Rare))) : bossStage.Progression)
                     : Math.Max(npcBestiaryProg, dropCondProg);
@@ -482,7 +486,7 @@ public static partial class ProgressionGraph
                 {
                     if (!ItemsById.TryGetValue(dri.itemId, out ItemNode node)) continue;
                     var condList = dri.conditions != null ? dri.conditions.ToList() : new List<IItemDropRuleCondition>();
-                    float dropCondProg = EstimateDropConditionsProgression(condList, node.Rare);
+                    float dropCondProg = EstimateDropConditionsProgression(condList);
                     StageEntry mapped = FindStageAtOrBelow(dropCondProg);
                     string condSig = BuildConditionSignature(condList);
 
@@ -630,8 +634,6 @@ public static partial class ProgressionGraph
                 }
             }
             resNode.Recipes.Add(info);
-            if (r.Mod == null)
-                resNode.HasVanillaRecipe = true;
 
             float condProg = EstimateConditionsProgression(info.Conditions);
             float tileProg = EstimateTilesProgression(info.RequiredTiles);
@@ -675,7 +677,7 @@ public static partial class ProgressionGraph
             }
         }
 
-        // 10-pass fixed-point propagation across recipes + Shimmer
+        // 10-pass fixed-point propagation across recipes, Shimmer, and non-boss bags/crates
         for (int pass = 0; pass < 10; pass++)
         {
             bool changed = false;
@@ -687,14 +689,33 @@ public static partial class ProgressionGraph
 
                 foreach (var (ingType, _) in info.Ingredients)
                 {
-                    if (!ItemsById.TryGetValue(ingType, out ItemNode ingNode)) continue;
-                    if (ingNode.MinProgression >= float.MaxValue / 2f)
+                    float bestIngProg = float.MaxValue;
+                    if (ItemsById.TryGetValue(ingType, out ItemNode ingNode))
+                        bestIngProg = ingNode.MinProgression;
+
+                    if (info.AcceptedGroups != null && info.AcceptedGroups.Count > 0)
+                    {
+                        foreach (int groupId in info.AcceptedGroups)
+                        {
+                            if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup grp) || grp?.ValidItems == null)
+                                continue;
+                            if (!grp.ValidItems.Contains(ingType))
+                                continue;
+                            foreach (int validId in grp.ValidItems)
+                            {
+                                if (ItemsById.TryGetValue(validId, out ItemNode altNode) && altNode.MinProgression < bestIngProg)
+                                    bestIngProg = altNode.MinProgression;
+                            }
+                        }
+                    }
+
+                    if (bestIngProg >= float.MaxValue / 2f)
                     {
                         allResolved = false;
                         break;
                     }
-                    if (ingNode.MinProgression > reqProg)
-                        reqProg = ingNode.MinProgression;
+                    if (bestIngProg > reqProg)
+                        reqProg = bestIngProg;
                 }
 
                 if (allResolved && reqProg < resNode.MinProgression - 0.0001f)
@@ -719,6 +740,24 @@ public static partial class ProgressionGraph
                         dst.AssignedStageKey = mapped?.Key ?? "start";
                         dst.HasVerifiedSource = true;
                         changed = true;
+                    }
+                }
+
+                foreach (BagSourceInfo bagSrc in dst.FromBags)
+                {
+                    if (ItemsById.TryGetValue(bagSrc.BagItemType, out ItemNode bag) &&
+                        !bag.IsBossLockedBag &&
+                        bag.MinProgression < float.MaxValue / 2f)
+                    {
+                        float bagProg = Math.Max(bag.MinProgression, bag.CrateStageRequirement);
+                        if (bagProg < dst.MinProgression - 0.0001f)
+                        {
+                            StageEntry mapped = FindStageAtOrBelow(bagProg);
+                            dst.MinProgression = bagProg;
+                            dst.AssignedStageKey = mapped?.Key ?? "start";
+                            dst.HasVerifiedSource = true;
+                            changed = true;
+                        }
                     }
                 }
             }

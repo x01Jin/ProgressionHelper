@@ -86,7 +86,7 @@ public sealed partial class PlannerUIState
 
         if (stageLocked)
         {
-            DrawCleanTextCentered(sb, "Stage locked by No Spoilers mode.\nDefeat this boss or toggle No Spoilers OFF.", view, pal.Muted, 0.84f);
+            DrawCleanTextCentered(sb, "Hidden while No Spoilers is on.\nClear this stage or turn No Spoilers off.", view, pal.Muted, 0.84f);
             return;
         }
 
@@ -102,14 +102,14 @@ public sealed partial class PlannerUIState
                 .FirstOrDefault();
 
             DrawCleanTextCentered(sb,
-                $"No builds saved directly for '{selected?.DisplayName ?? "this stage"}'.\nClick '+ Save My Gear', '+ New Blank', or pick a stage with a gold badge.",
+                $"No builds saved directly for '{selected?.DisplayName ?? "this stage"}'.\nClick 'Save My Gear', 'New Blank', or pick a stage with a build count badge.",
                 new Rectangle(view.X, view.Y + view.Height / 2 - 54, view.Width, 56), pal.Muted, 0.82f);
 
             if (nearestWithBuilds != null)
             {
                 int cnt = BuildStore.GetBuildsForStage(nearestWithBuilds).Count;
                 Rectangle jumpBtn = new(view.X + (view.Width - 310) / 2, view.Y + view.Height / 2 + 12, 310, 34);
-                if (DrawIconButton(sb, jumpBtn, PlannerIconId.Star, $"Jump to {Truncate(nearestWithBuilds.DisplayName, 18)} ({cnt} builds)", pal, pal.Accent, mouse, leftClick))
+                if (DrawIconButton(sb, jumpBtn, PlannerIconId.Star, $"Jump to {Truncate(nearestWithBuilds.DisplayName, 18)} ({cnt} {(cnt == 1 ? "build" : "builds")})", pal, pal.Accent, mouse, leftClick))
                 {
                     mp.SelectedStageKey = nearestWithBuilds.Key;
                     _dirty = true;
@@ -171,9 +171,9 @@ public sealed partial class PlannerUIState
                     DrawFramedBox(sb, card, pal.CardBg, isEditing ? pal.Accent : pal.Border, useSlotFrame: false);
 
                     Color readyCol = totalCount > 0 && ownedCount == totalCount ? pal.Owned : pal.Accent;
-                    DrawCleanText(sb, Truncate(b.Name, 30), new Vector2(card.X + 12, card.Y + 8), isEditing ? pal.Accent : Color.White, 0.88f);
+                    DrawCleanText(sb, Truncate(b.Name, 28), new Vector2(card.X + 12, card.Y + 8), isEditing ? pal.Accent : Color.White, 0.88f);
 
-                    Rectangle readyBar = new(card.Right - 278, card.Y + 10, 84, 18);
+                    Rectangle readyBar = new(card.Right - 294, card.Y + 10, 84, 18);
                     DrawSolidRect(sb, readyBar, pal.BgDark);
                     if (totalCount > 0 && ownedCount > 0)
                     {
@@ -206,8 +206,8 @@ public sealed partial class PlannerUIState
                         }
                     }
 
-                    Rectangle pinMissBtn = new(delBtn.X - 76, card.Y + 6, 70, 26);
-                    if (DrawButton(sb, pinMissBtn, "Pin Miss", pal, pal.Secondary, mouse, inViewClick))
+                    Rectangle pinMissBtn = new(delBtn.X - 92, card.Y + 6, 86, 26);
+                    if (DrawButton(sb, pinMissBtn, "Pin Missing", pal, pal.Secondary, mouse, inViewClick))
                     {
                         int pinned = 0;
                         foreach (string fid in b.AllItemIds())
@@ -221,7 +221,7 @@ public sealed partial class PlannerUIState
                         }
                         OwnershipScanner.ScanIfStale(player, 0, force: true);
                         InvalidateGrindCache();
-                        ShowToast(pinned > 0 ? $"Pinned {pinned} missing items from '{b.Name}'" : "You already own everything in this build");
+                        ShowToast(pinned > 0 ? $"Pinned {pinned} missing {(pinned == 1 ? "item" : "items")} from '{b.Name}'" : "You already own everything in this build");
                     }
 
                     Rectangle editBtn = new(pinMissBtn.X - 52, card.Y + 6, 46, 26);

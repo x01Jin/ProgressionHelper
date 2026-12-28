@@ -1,1 +1,1 @@
-Progression Helper is a client-side tModLoader mod that tracks live world progression without spoilers, filters currently obtainable items across your active modpack, scans owned storage (including Magic Storage), and maps crafting and farming routes in an interactive acquisition graph.
+Progression Helper is a client-side tModLoader mod that tracks world progression, filters currently obtainable items across vanilla and modded packs, scans your storage (including Magic Storage), and maps crafting and farming routes in an interactive acquisition graph.

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Terraria;
 using Terraria.GameInput;
+using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 
@@ -72,7 +73,7 @@ public sealed class PlannerPlayer : ModPlayer
         if (Player.whoAmI != Main.myPlayer)
             return true;
 
-        if (item != null && !item.IsAir && item.type > 0)
+        if (item != null && !item.IsAir && item.type > ItemID.None)
         {
             string fid = ProgressionGraph.GetFullId(item.type);
             if (!string.IsNullOrEmpty(fid))
