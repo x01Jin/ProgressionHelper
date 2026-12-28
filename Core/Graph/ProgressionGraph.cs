@@ -23,13 +23,12 @@ public static partial class ProgressionGraph
     public static Dictionary<int, string> TileStationNames { get; } = new();
     public static Dictionary<int, List<int>> TileToPlacingItems { get; } = new();
     public static Dictionary<int, bool> LiveTownNpcAvailable { get; } = new();
+    private static readonly HashSet<(int NpcType, int ItemType)> LiveShopRemovedByModifyActiveShop = new();
     private static readonly Dictionary<int, StageEntry> NpcToStageCache = new();
     private static readonly Dictionary<int, (float BestiaryProg, bool IsCorruptOnly, bool IsCrimsonOnly)> NpcMetaCache = new();
     public static bool IsBuilt { get; private set; }
     public static int LastLiveRefreshTick { get; private set; } = -999;
     private static int _lastDownedSignature = -1;
-
-    private static readonly Regex TagStripRegex = new(@"\[(?:c\/[0-9a-fA-F]+:([^\]]+)|[^\]]+)\]", RegexOptions.Compiled);
 
     private static readonly string[] UniversalBenefitWords =
     {
@@ -70,6 +69,7 @@ public static partial class ProgressionGraph
         TileStationNames.Clear();
         TileToPlacingItems.Clear();
         LiveTownNpcAvailable.Clear();
+        LiveShopRemovedByModifyActiveShop.Clear();
         NpcToStageCache.Clear();
         NpcMetaCache.Clear();
         IsBuilt = false;

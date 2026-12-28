@@ -98,7 +98,7 @@ public static class ProgressionExporter
                 int bt = player.buffType[i];
                 if (bt > 0 && player.buffTime[i] > 0)
                 {
-                    string bname = Lang.GetBuffName(bt);
+                    string bname = ProgressionRules.StripTerrariaTags(Lang.GetBuffName(bt));
                     if (!string.IsNullOrWhiteSpace(bname) && !activeBuffs.Contains(bname))
                         activeBuffs.Add(bname);
                 }
@@ -227,7 +227,7 @@ public static class ProgressionExporter
         // Available Town NPC shops
         var availNpcs = ProgressionGraph.LiveTownNpcAvailable
             .Where(kv => kv.Value)
-            .Select(kv => Lang.GetNPCNameValue(kv.Key))
+            .Select(kv => ProgressionRules.StripTerrariaTags(Lang.GetNPCNameValue(kv.Key)))
             .Where(n => !string.IsNullOrWhiteSpace(n))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)

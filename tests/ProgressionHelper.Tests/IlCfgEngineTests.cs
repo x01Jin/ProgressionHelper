@@ -268,4 +268,35 @@ public sealed class IlCfgEngineTests
         Assert.True(IsBoolMethodGatedOnField(nameof(LeadingGuardPlusRightClickGuard), nameof(FakeWorldFlags.HardMode)));
         Assert.False(IsBoolMethodGatedOnField(nameof(LeadingGuardPlusRightClickGuard), nameof(FakeWorldFlags.DownedBoss2)));
     }
+
+    private static void SideEffectSentinel() { }
+
+    private static IEnumerable<int> PureDropIterator()
+    {
+        yield return 1;
+        yield return 2;
+    }
+
+    private static IEnumerable<int> MutatingDropIterator()
+    {
+        SideEffectSentinel();
+        yield return 1;
+    }
+
+    private static void DirectMutatingCall() => SideEffectSentinel();
+
+    [Fact]
+    public void MethodInvokesAny_DetectsDirectAndIteratorStateMachineSideEffects()
+    {
+        static bool IsSentinel(MethodBase m) => m.Name == nameof(SideEffectSentinel);
+
+        MethodInfo pureIter = typeof(IlCfgEngineTests).GetMethod(nameof(PureDropIterator), BindingFlags.Static | BindingFlags.NonPublic);
+        MethodInfo mutIter = typeof(IlCfgEngineTests).GetMethod(nameof(MutatingDropIterator), BindingFlags.Static | BindingFlags.NonPublic);
+        MethodInfo directMut = typeof(IlCfgEngineTests).GetMethod(nameof(DirectMutatingCall), BindingFlags.Static | BindingFlags.NonPublic);
+
+        Assert.False(MethodInvokesAny(pureIter, IsSentinel, inspectIteratorStateMachine: true));
+        Assert.True(MethodInvokesAny(mutIter, IsSentinel, inspectIteratorStateMachine: true));
+        Assert.False(MethodInvokesAny(mutIter, IsSentinel, inspectIteratorStateMachine: false));
+        Assert.True(MethodInvokesAny(directMut, IsSentinel, inspectIteratorStateMachine: false));
+    }
 }

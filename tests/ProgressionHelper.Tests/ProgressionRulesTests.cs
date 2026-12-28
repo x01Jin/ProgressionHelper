@@ -115,4 +115,46 @@ public sealed class ProgressionRulesTests
     {
         Assert.Equal(expected, ProgressionRules.ClassifyGatedZoneTag(name));
     }
+
+    [Fact]
+    public void MultiTileObjectCount_NormalizesCellFootprintsToRealPlacedObjects()
+    {
+        // Regression: 3 placed 3x2 objects occupy 18 cells -> 3 objects (not 18),
+        // and 4 placed 3x2 objects occupy 24 cells -> 4 objects (must stay finite, not >= 20 infinite).
+        Assert.Equal(3, ProgressionRules.ComputeMultiTileObjectCount(rawCellCount: 18, cellsPerObject: 6));
+        Assert.Equal(4, ProgressionRules.ComputeMultiTileObjectCount(rawCellCount: 24, cellsPerObject: 6));
+        Assert.Equal(4, ProgressionRules.ComputeWorldTileSupply(
+            tileCount: ProgressionRules.ComputeMultiTileObjectCount(24, 6),
+            isMetalBarOnly: false, chestCount: 0, ownedNow: 0));
+        Assert.Equal(1, ProgressionRules.ComputeMultiTileObjectCount(rawCellCount: 1, cellsPerObject: 6));
+        Assert.Equal(0, ProgressionRules.ComputeMultiTileObjectCount(rawCellCount: 0, cellsPerObject: 6));
+        Assert.Equal(12, ProgressionRules.ComputeMultiTileObjectCount(rawCellCount: 12, cellsPerObject: 1));
+    }
+
+    [Theory]
+    [InlineData("the jungle schematic must be deciphered first", true)]
+    [InlineData("the planetoid schematic must be deciphered first", true)]
+    [InlineData("mods.calamitymod.misc.tier3arsenalrecipecondition", true)]
+    [InlineData("you don't have sufficient knowledge to create this yet", true)]
+    [InlineData("after defeating skeletron", true)]
+    [InlineData("in hardmode", true)]
+    [InlineData("in snow", false)]
+    [InlineData("in jungle", false)]
+    [InlineData("near water", false)]
+    [InlineData("in graveyard", false)]
+    public void IsProgressionConditionText_FlagsSchematicsAndGatesWithoutBlockingBiomes(string text, bool expected)
+    {
+        Assert.Equal(expected, ProgressionRules.IsProgressionConditionText(text));
+    }
+
+    [Theory]
+    [InlineData("[c/9F5DDE:Umbral Resonance]", "Umbral Resonance")]
+    [InlineData("[c/FF0000:Danger] and [i:123] text", "Danger and  text")]
+    [InlineData("Plain Buff Name", "Plain Buff Name")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    public void StripTerrariaTags_RemovesChatColorAndIconMarkup(string input, string expected)
+    {
+        Assert.Equal(expected, ProgressionRules.StripTerrariaTags(input));
+    }
 }

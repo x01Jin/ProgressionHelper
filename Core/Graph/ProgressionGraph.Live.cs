@@ -928,18 +928,20 @@ public static partial class ProgressionGraph
     {
         foreach (ItemNode node in AllNodes)
             node.Shops.RemoveAll(s => s.IsDynamicLiveEntry);
+        LiveShopRemovedByModifyActiveShop.Clear();
         _lastDownedSignature = -1;
     }
 
     /// <summary>
     /// Probes live AbstractNPCShop.FillShop and NPCLoader.ModifyActiveShop on active Town NPCs so
-    /// stock added in GlobalNPC.ModifyActiveShop matches live in-game shops. Clears prior entries
-    /// first so stock does not leak across worlds or transient events.
+    /// stock added OR removed/replaced in ModifyActiveShop (e.g. CalamityOverhaul Pre-Hardmode Truffle)
+    /// matches live in-game shops. Clears prior entries first so stock does not leak across worlds.
     /// </summary>
     private static void RefreshDynamicActiveShops()
     {
         foreach (ItemNode node in AllNodes)
             node.Shops.RemoveAll(s => s.IsDynamicLiveEntry);
+        LiveShopRemovedByModifyActiveShop.Clear();
 
         if (Main.npc == null) return;
         var activeNpcByType = new Dictionary<int, NPC>();
@@ -953,13 +955,27 @@ public static partial class ProgressionGraph
 
         var buf = new Item[Chest.maxItems];
         for (int i = 0; i < buf.Length; i++) buf[i] = new Item();
+        var preModifyByNpc = new Dictionary<int, HashSet<int>>();
+        var postModifyByNpc = new Dictionary<int, HashSet<int>>();
+
+        void CollectBufferTypes(Dictionary<int, HashSet<int>> map, int npcType)
+        {
+            if (!map.TryGetValue(npcType, out HashSet<int> set))
+                map[npcType] = set = new HashSet<int>();
+            for (int i = 0; i < buf.Length; i++)
+            {
+                Item it = buf[i];
+                if (it != null && !it.IsAir && it.type > ItemID.None)
+                    set.Add(it.type);
+            }
+        }
 
         void RecordShopBuffer(int npcType, string npcName)
         {
             for (int i = 0; i < buf.Length; i++)
             {
                 Item it = buf[i];
-                if (it == null || it.IsAir || it.type <= 0) continue;
+                if (it == null || it.IsAir || it.type <= ItemID.None) continue;
                 if (!ItemsById.TryGetValue(it.type, out ItemNode node)) continue;
                 if (!node.Shops.Any(s => s.NpcType == npcType))
                 {
@@ -993,7 +1009,9 @@ public static partial class ProgressionGraph
                 for (int i = 0; i < buf.Length; i++) buf[i].TurnToAir();
                 bool full = false;
                 shop.FillShop(buf, liveNpc, out full);
+                CollectBufferTypes(preModifyByNpc, shop.NpcType);
                 NPCLoader.ModifyActiveShop(liveNpc, shop.FullName, buf);
+                CollectBufferTypes(postModifyByNpc, shop.NpcType);
                 RecordShopBuffer(shop.NpcType, npcName);
 
                 // Pass B: also probe with Pre-Hardmode reachable biomes enabled (restored immediately in finally)
@@ -1017,7 +1035,9 @@ public static partial class ProgressionGraph
 
                         for (int i = 0; i < buf.Length; i++) buf[i].TurnToAir();
                         shop.FillShop(buf, liveNpc, out full);
+                        CollectBufferTypes(preModifyByNpc, shop.NpcType);
                         NPCLoader.ModifyActiveShop(liveNpc, shop.FullName, buf);
+                        CollectBufferTypes(postModifyByNpc, shop.NpcType);
                         RecordShopBuffer(shop.NpcType, npcName);
                     }
                     finally
@@ -1034,6 +1054,17 @@ public static partial class ProgressionGraph
                 }
             }
             catch { }
+        }
+
+        // Any item placed by static FillShop that ModifyActiveShop stripped in every pass is blocked live.
+        foreach (var kv in preModifyByNpc)
+        {
+            postModifyByNpc.TryGetValue(kv.Key, out HashSet<int> kept);
+            foreach (int itemId in kv.Value)
+            {
+                if (kept == null || !kept.Contains(itemId))
+                    LiveShopRemovedByModifyActiveShop.Add((kv.Key, itemId));
+            }
         }
     }
 
@@ -1129,6 +1160,10 @@ public static partial class ProgressionGraph
     {
         // First: Town NPC must be moved in OR able to spawn right now (vanilla flags / ModNPC.CanTownNPCSpawn)
         if (!IsTownNpcLiveAvailable(s.NpcType))
+            return false;
+
+        // If ModifyActiveShop explicitly stripped this static entry from the live NPC's shop, honor that removal.
+        if (!s.IsDynamicLiveEntry && LiveShopRemovedByModifyActiveShop.Contains((s.NpcType, node.ItemType)))
             return false;
 
         // If the shop entry has explicit C# Conditions, evaluate them via IsConditionReachableLive
@@ -1310,11 +1345,7 @@ public static partial class ProgressionGraph
         if (txt.Contains("corrupt") && !txt.Contains("crimson") && !txt.Contains("world"))
             return !WorldGen.crimson || Main.hardMode || Main.drunkWorld;
 
-        bool looksLikeProgression =
-            txt.Contains("downed") || txt.Contains("defeat") || txt.Contains("hardmode") ||
-            txt.Contains("expert") || txt.Contains("master") || txt.Contains("boss") ||
-            txt.Contains("world") || txt.Contains("mode") || txt.Contains("killed") ||
-            txt.Contains("slain") || txt.Contains("post");
+        bool looksLikeProgression = ProgressionRules.IsProgressionConditionText(txt);
 
         if (!looksLikeProgression && EnvironmentConditionHints.Any(h => txt.Contains(h)))
             return true;
