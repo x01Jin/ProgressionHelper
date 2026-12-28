@@ -17,7 +17,7 @@ public sealed partial class PlannerUIState
 
     private ProgressionCompassSnapshot GetCachedCompass(Player player, PlannerPlayer mp)
     {
-        int now = (int)Main.GameUpdateCount;
+        int now = PlannerSystem.UiTick;
         if (_cachedCompass == null || now - _compassCacheTick > 120)
         {
             _cachedCompass = GrindPlanner.BuildCompass(player, mp);
@@ -249,8 +249,8 @@ public sealed partial class PlannerUIState
                 mp.EntryButtonY = -1f;
                 if (PlannerConfig.Instance != null)
                 {
-                    PlannerConfig.Instance.InventoryButtonX = -1;
-                    PlannerConfig.Instance.InventoryButtonY = -1;
+                    PlannerConfig.Instance.BookButtonOffsetX = PlannerLayoutMath.DefaultBookOffsetX;
+                    PlannerConfig.Instance.BookButtonOffsetY = PlannerLayoutMath.DefaultBookOffsetY;
                     PlannerConfig.SaveCurrentConfig();
                 }
                 ShowToast("Floating book reset to default position");

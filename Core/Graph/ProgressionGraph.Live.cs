@@ -207,7 +207,13 @@ public static partial class ProgressionGraph
                 int ownedNow = localModPlayer != null ? OwnershipScanner.Get(node.ItemType, localModPlayer).TotalOwnedNow : 0;
                 int chestCount = WorldSourceScanner.WorldChestItemCounts.TryGetValue(node.ItemType, out int cc) ? cc : 0;
 
-                if (node.IsFishingCrate && (hardMode || !node.IsHardmodeCrate) && IsTierGateMet(node.CrateStageRequirement))
+                bool hasAnalyzedFishingSource = node.DynamicSources.Any(d => d.Kind == DynamicSourceKind.Fishing);
+                if (ProgressionRules.ShouldUseFishingCrateFallback(
+                    node.IsFishingCrate,
+                    hasAnalyzedFishingSource,
+                    node.IsHardmodeCrate,
+                    hardMode,
+                    IsTierGateMet(node.CrateStageRequirement)))
                 {
                     node.IsLiveObtainable = true;
                     node.LiveMaxSupply = InfiniteSupply;
